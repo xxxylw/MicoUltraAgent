@@ -1,136 +1,137 @@
-# Development guide
+# 开发实施指南
 
-This is the implementation order and progress record for future code generation. [C++ architecture](cpp-architecture.md) defines module and concurrency rules. The README records usage and hardware observations.
+本文是后续代码生成的实施顺序和进度记录。[C++ 架构设计](cpp-architecture.md)规定模块与并发约束，README 记录使用方式与硬件结果。
 
-Updated: 2026-10-23.
+更新日期：2026-10-23。
 
-## Starting point
+## 当前起点
 
-Use C++20, CMake and Boost.Asio, without a ROS dependency. Reference the layers and thread ownership in `flexiv_amr_sdk`; keep the current library choice. Python is a hardware probe, not the production runtime.
+采用 C++20、CMake、Boost.Asio，核心不依赖 ROS。参考 `flexiv_amr_sdk` 的分层和线程管理，保留现有网络库；Python 仅作硬件探针。
 
-Python hardware tests have verified TCP/handshake at `10.42.0.50:19199`, incremental/final ASR and audible text TTS. The IP is dynamic; check or override it. AIUI version observed: `6.6.0001.0046`, with multimodal wakeup.
+Python 已验证 `10.42.0.50:19199` TCP/握手、增量及最终 ASR、外部文本 TTS 和扬声器出声。IP 使用动态租约，测试前检查或覆盖。设备 AIUI 版本为 `6.6.0001.0046`，采用多模态唤醒。
 
-C++ stage 1 is implemented. Board communication, model calls and physical tools are not yet implemented. AEC, natural interruption, consecutive speech, playback completion, text append and operation after disabling default replies remain unverified.
+C++ 阶段一已完成，板端通信、模型及真实工具尚未实现。AEC、自然插话、连续播报、播放结束、文本追加及关闭默认回答后的能力待验证。
 
-## Stage status
+## 阶段状态
 
-| Stage | Deliverable | Status |
+| 阶段 | 交付物 | 状态 |
 | --- | --- | --- |
-| 1 | Buildable and configurable C++ runtime | Complete; build and offline tests passed |
-| 2 | Persistent AIUI link, ASR assembly and CLI tests | Next |
-| 3 | Latency baseline, playback semantics and AEC checks | Pending |
-| 4 | Streaming LLM and voice dialog | Pending |
-| 5 | Local knowledge retrieval | Pending |
-| 6 | Tool confirmation, head motion and Flexiv execution | Pending |
-| 7 | Whole-robot recovery, optimization and deployment | Pending |
+| 1 | 可构建、可配置的 C++ 运行框架 | 已完成，构建与离线测试通过 |
+| 2 | 常驻 AIUI 通信、ASR 合并及命令行测试 | 下一步 |
+| 3 | 延迟基线、播放语义与 AEC 核查 | 待开始 |
+| 4 | 流式 LLM 与语音对话 | 待开始 |
+| 5 | 本地知识检索 | 待开始 |
+| 6 | 工具确认、头部与 Flexiv 执行 | 待开始 |
+| 7 | 整机恢复、优化与部署 | 待开始 |
 
-Work in dependency order. Multiple stages may be completed in one work session. Meet current acceptance criteria before expanding. Ask for missing information when it affects implementation or hardware use. With hardware unavailable, continue offline implementation and mark physical checks as pending.
+按依赖推进，同次工作可连续完成多个阶段。满足当前验收再扩展；缺失信息影响实现或实机操作时提出具体问题。硬件不可用时继续离线实现，现场检查标记待验证。
 
-## Code generation workflow
+## 代码生成流程
 
-1. Read the current status, source, build files and existing changes. Identify the concrete deliverable.
-2. Check the environment and reuse working dependencies. New dependencies need a reproducible version and source.
-3. Implement one complete path for the current stage. Inject dependencies at the composition root. Use recorded input and simulated execution where appropriate, rather than adding empty abstractions for future features.
-4. Build and run relevant offline/hardware checks. A successful build is not hardware acceptance.
-5. Update the stage status, usage and verification record. Report the result, evidence and next step.
+1. 读取阶段状态、源码、构建和现有改动，明确本次交付物。
+2. 检查环境，复用已可用的依赖；新增依赖固定来源和版本。
+3. 实现当前阶段的一条完整路径，在组合入口传入依赖；使用回放和模拟执行验证外部依赖，避免堆积空抽象。
+4. 运行相关构建、离线及实机检查，编译通过不等于硬件通过。
+5. 更新状态、运行说明和验证记录，向用户说明结果、证据及下一步。
 
-Keep business logic in a reusable C++ library and provide a CLI first. Specify ownership, cancellation, timeouts and queue limits. Model protocol ACK, synthesis, playback and physical execution as different states.
+业务放在可复用 C++ 库中，先提供 CLI。明确资源归属、取消、超时和队列容量；协议 ACK、合成、播放、机械执行分别建模。
 
-Use simple English in all project files. Headers describe each function briefly and state necessary thread, lifetime or error rules. In .cpp files, comment only key steps and non-obvious constraints; do not repeat header descriptions. Python tools and tests use short English docstrings.
+**语言约定：代码与代码注释使用简单英文，README、docs 和开发说明使用中文。** 头文件简述函数用途及必要的线程、生命周期或错误约束；.cpp 只注释关键步骤和不明显的约束，不重复函数说明。Python 探针和测试使用简短英文 docstring，配置字段与日志文本使用英文。
 
-## Stage 1: C++ runtime
+## 阶段一：C++ 运行框架
 
-Work:
+工作：
 
-- Check Ubuntu, compiler, CMake, Boost, zlib, JSON and logging dependencies.
-- Create a core library and CLI. Configure board address/port, timeouts and log level; support CLI overrides.
-- Validate config, emit structured logs, exit cleanly and measure elapsed time with steady_clock.
-- Create directories as needed: include/micoultra, src, apps, tests/fixtures, config and knowledge.
-- Store secrets in environment variables or ignored local files. Example config contains no credentials; logs must not expose keys or authorization requests.
+- 检查 Ubuntu、编译器、CMake、Boost、zlib、JSON 和日志依赖。
+- 创建核心库和 CLI，支持板端地址/端口、超时、日志级别及命令行覆盖。
+- 配置校验、结构化日志、优雅退出、steady_clock 耗时测量。
+- 按实际需要建立 include/micoultra、src、apps、tests/fixtures、config 和 knowledge。
+- 密钥使用环境变量或被忽略的本地配置，示例不带凭据，日志不暴露密钥与鉴权请求。
 
-Acceptance: configure/build from a clean build directory; run help, config checks, invalid-input checks and orderly shutdown. Record actual commands and versions. Do not claim board support at this stage.
+完成条件：全新构建目录 configure/build 成功，帮助、配置、非法输入及正常退出可运行；记录命令和版本。本阶段不宣称实现板端通信。
 
-Delivered: micoultra_core and micoultra-agent, strict JSON config, CLI overrides, JSON Lines logging, signal/timed shutdown, and IoContextRunner. The runner owns a dedicated worker and work guard; Runtime cancels operations and releases the guard on the worker, then joins on the owner. It is single-use, drains cancellation callbacks on normal shutdown and reports worker failures after join. Destructor stop is an emergency fallback.
+已交付 micoultra_core、micoultra-agent、严格 JSON 配置、命令行覆盖、JSON Lines 日志、信号/定时退出和 IoContextRunner。runner 拥有专用线程及 work guard；Runtime 在 I/O 线程取消操作、释放守卫，拥有者再 join。runner 单次启动、正常关闭排空回调，工作线程异常在 join 后返回，析构 stop 仅作兜底。
 
-Environment: Ubuntu 22.04.5 amd64, GCC 11.4.0, CMake 4.4.0, Boost 1.74.0 (Ubuntu 1.74.0-14ubuntu3), nlohmann/json 3.10.5, spdlog 1.9.2, fmt 8.1.1 and system zlib 1.2.11. CMake requires exact versions except zlib, which has a minimum. Local packages are under .deps. See [build instructions](../README.md#build-and-run).
+实测环境：Ubuntu 22.04.5 amd64、GCC 11.4.0、CMake 4.4.0、Boost 1.74.0（Ubuntu 1.74.0-14ubuntu3）、nlohmann/json 3.10.5、spdlog 1.9.2、fmt 8.1.1、系统 zlib 1.2.11。除 zlib 约束最低版本外，其余在 CMake 固定精确版本，本地包位于 .deps。命令见 [README](../README.md#构建与运行)。
 
-## Stage 2: C++ hardware path
+## 阶段二：C++ 复现硬件链路
 
-Work:
+工作：
 
-- Follow the AMR reference decisions in the architecture document. Use the existing IoContextRunner and its cancel/drain/join lifecycle.
-- Implement AiuiLink: persistent TCP, frame codec, checksum, handshake, ACK, retry, GZIP/JSON and bounded reconnect backoff.
-- ACK promptly on the communication path; do not wait for a model, disk or robot call. Use one ordered write queue and keep buffers alive until writes finish.
-- Bound frame buffers, decompressed size, duplicate cache and outgoing queue. Report invalid data. Clear old requests and ASR state on reconnect without replaying speech or robot actions.
-- Implement AsrAssembler with connection epoch, sid/stream_id, sn, apd and rpl/rg. Emit Partial and one Final; do not concatenate filtered fields blindly.
-- Provide listen, speak-once and stop-speech CLI operations. Record typed events and selected raw events for replay.
+- 按架构中的 AMR 参考决定实现，沿用 IoContextRunner 的取消、排空与 join 生命周期。
+- 实现 AiuiLink：TCP 长连接、帧编解码、校验、握手、ACK、重试、GZIP/JSON 和有界退避重连。
+- 通信路径及时返回 ACK，不等待模型、磁盘和机器人；单一有序写队列，缓冲区存活至写完成。
+- 限制帧缓冲、解压后大小、去重缓存和发送队列；报告坏数据，重连清理旧请求/识别状态，不重放播报或动作。
+- AsrAssembler 按 connection_epoch、sid/stream_id、sn、apd、rpl/rg 合并，输出 Partial 和单次 Final，不直接拼接 filtered。
+- 提供监听、单句播报和停止 CLI，记录类型化及必要原始事件；添加回调耗时和事件循环调度延迟指标。
 
-Offline acceptance: test representative TCP splits/joins, invalid checksum, GZIP, duplicate frames, message ID wrap, ASR replacement, empty final fragments, repeated final events, separate sessions and stale callbacks after reconnect. Label recorded samples with their origin and artificial edge cases as synthetic.
+离线验收覆盖代表性的 TCP 分包/粘包、坏校验、GZIP、重复帧、ID 循环、识别替换、空终态、终态重发、不同会话和重连旧回调。记录实机样本来源，人造边界样本注明 synthetic。
 
-Hardware acceptance: C++ handshake succeeds; a spoken utterance prints one correct Final; the user confirms speech playback; reconnect recovers without replaying old commands. Preserve supporting events and timestamps.
+实机验收：C++ 握手成功，一句讲话只输出一次正确 Final，用户确认 TTS 出声，拔插恢复且不重复执行旧指令。保存事件与时间证据。
 
-## Stage 3: Playback and latency baseline
+## 阶段三：播放与延迟基线
 
-Work:
+工作：
 
-- Timestamp ASR Partial/Final, VAD and TTS submission/ACK/synthesis events. Measure acoustic playback separately using a supported playback event or recording.
-- Test whether consecutive start replaces or queues speech, stop during playback and whether queued audio remains after stop.
-- Check board, mic card, speaker/amplifier and reference wiring. Back up config before changes and keep a restore path.
-- Test playback without user speech, real interruption, distance/volume and motor noise. Mark motor tests pending if motors are unavailable.
-- Check how to suppress default replies while retaining ASR/TTS. Event filtering does not mean cloud NLP is disabled. Retest after persistent changes.
+- 记录 ASR Partial/Final、VAD、TTS 提交/ACK/合成时间；声学起播通过播放事件或录音另测。
+- 测试连续 start 是替换还是排队，播放中 stop，以及停止后积压音频是否清除。
+- 核对板型、声卡、扬声器/功放、回采接线，修改配置先备份并保留恢复方式。
+- 测试无人说话时播报、真实插话、不同距离/音量和电机噪声；电机未接则保留待验证。
+- 核查如何抑制默认回复并保留 ASR/TTS；过滤事件不等于关闭云端 NLP，持久配置改变后复测。
 
-Acceptance: document playback capabilities and latency samples, separating observed events from acoustic checks. Choose a verified scheduling strategy. Without reliable playback completion/text append, document a fallback and vendor questions; do not use fixed sleeps as proof of reliable queuing. Set latency targets after measurement.
+完成条件：形成能力表和延迟样本，区分观察事件与声学确认，选定已验证调度策略。没有可靠播放结束/追加能力时记录降级与厂商问题，不凭固定 sleep 宣称队列可靠，测量后再定延迟目标。
 
-## Stage 4: Streaming LLM and dialog
+## 阶段四：流式 LLM 与对话
 
-Prerequisite: confirm the provider, model and authentication method. Without credentials, implement replay-based tests first.
+前置：确认服务商、模型和认证方式，无凭据时先实现回放测试。
 
-Work:
+工作：
 
-- Implement HTTPS, incremental SSE/provider parsing, timeout and cancellation. A network chunk is not a complete model event.
-- AgentRuntime owns session/turn IDs, bounded history and tool budgets. Submit Final text; initially use Partial for observation.
-- SpeechQueue buffers meaningful phrases using stage-3 scheduling results. Do not emit incomplete numbers/names or tool JSON.
-- On valid interruption, stop speech, clear old phrases and cancel/ignore old model output. Dialog interruption and robot stop are separate operations.
-- Select one answer path so vendor and host replies do not compete.
+- 实现 HTTPS、增量 SSE/服务商协议解析、超时和取消；网络块不等于完整模型事件。
+- AgentRuntime 管理会话/轮次、有界历史与工具预算；Final 提交，Partial 初期用于观察。
+- SpeechQueue 按阶段三已验证方式缓冲语义短句，不播半截数字、名称或工具 JSON。
+- 有效插话时停止播报、清理旧短句、取消或忽略旧模型输出；对话打断与机械停止分别处理。
+- 选择统一回答路径，避免讯飞与上位机回复竞争。
 
-Acceptance: live speech receives a model-generated spoken answer; test streamed output, provider failure, interruption and delayed stale responses. Confirm no duplicate replies on site. Retain whole-text or verified phrase mode until board text append is confirmed.
+完成条件：真实讲话获得模型生成的播报；覆盖流式、服务失败、打断及延迟旧输出，现场确认不双重回答。未确认文本追加前，保留整句或已验证分句模式。
 
-## Stage 5: Local knowledge
+## 阶段五：本地知识库
 
-Import approved MICOUltra and Flexiv documents. Start with local Markdown and explainable retrieval returning sources and excerpts. Add vectors when document size and retrieval quality justify them. Retrieved text sent to a cloud model leaves the host.
+导入认可的 MICOUltra 与 Flexiv 资料，先用本地 Markdown 和可解释检索，返回来源及片段。资料量和质量需要时再加向量检索。检索片段送云端模型仍会离开本机。
 
-Acceptance: a fixed question set covers hits, missing facts, conflicting sources and irrelevant retrieval. Answers cite evidence and do not invent missing facts. Mark example documents clearly; examples are not approved product facts.
+完成条件：固定问题集覆盖命中、缺失、冲突及无关资料；回答可追溯，缺失不编造。示例资料明确标识，不能当正式产品事实。
 
-## Stage 6: Tools and robot actions
+## 阶段六：工具与机器人动作
 
-Implement ActionCoordinator with a non-moving recording executor first. Then adapt the actual head protocol and installed RDK version.
+先实现 ActionCoordinator 和不运动的记录型执行器，再接实际头部协议及安装的 RDK 版本。
 
-Work:
+工作：
 
-- Define schemas, allowlists and ranges; dispatch only complete validated tool arguments.
-- Enforce head angle/speed/count limits. Plan candidates are the intersection of actual robot plans and the speech allowlist. Support unambiguous spoken aliases.
-- Bind pending confirmation to session, task, exact target, parameters and expiry; consume once atomically.
-- Serialize RDK access on its worker. Verify stop response time. On uncertain execution, enter unknown/reconciling and query state.
+- 工具 schema、白名单与参数范围明确，只分发完整校验后的调用。
+- 头部限制角度/速度/次数；plan 候选为实际清单与语音白名单交集，口述别名必须无歧义。
+- 确认绑定会话、任务、目标、参数和有效期，原子单次消费。
+- 专用线程串行 RDK，验证停止响应时间；执行不明进入 unknown/reconciling，查询事实。
 
-Offline acceptance: missing/repeated/expired confirmation, changed targets/sessions, concurrent requests, interruption, disconnect and recovery do not cause unexpected or repeated execution. Treat read-only retrieval separately from motion.
+离线验收：未确认、重复/过期确认、改目标/会话、并发、插话、断连与恢复都不能造成意外或重复启动，只读检索与运动分别处理。
 
-Hardware acceptance: use a user-designated demo plan with valid operating conditions. Verify one confirmation starts one execution and start/end/failure/stop reporting is accurate. Hardware emergency stop remains independent. If wiring, connection details or an approved plan are missing, record the gap; do not choose unknown motion plans.
+实机验收：在用户指定且条件满足的演示 plan 上，一次确认一次执行，开始/结束/失败/停止反馈准确，实体急停独立。接线、配置或允许 plan 缺失则记录，不自行选择未知运动。
 
-## Stage 7: Robot validation and deployment
+## 阶段七：整机验证与部署
 
-Measure cold/warm latency, p50/p95, failures, network recovery, long runs and resource usage. Bound logs and define retention. Optimize endpoint waiting, model context/first token, retrieval and synthesis buffering based on data. Add ROS 2 only for a real integration need.
+测冷/热延迟、p50/p95、失败率、断网恢复、长时间和资源占用。日志有界并明确保留策略，按数据优化端点等待、上下文/首 token、检索与合成缓冲。确有整机需求再加 ROS 2。
 
-Acceptance: reproducible report for agreed scenarios; instructions for config, start/stop, restart and troubleshooting. Before systemd deployment, define working directory, credentials and device dependencies. Restart must not replay pending or previous execution commands.
+完成条件：约定场景的可复现报告，配置、启停、重启与排查说明。部署 systemd 前明确目录、凭据和设备依赖，重启不重放待确认或历史执行命令。
 
-## Verification record
+## 开发验证记录
 
-| Date | Work | Evidence | Next |
+| 日期 | 工作 | 证据 | 下一步 |
 | --- | --- | --- | --- |
-| 2026-10-23 | Python hardware probe | Handshake, final iat, TTS error=0 and user-confirmed sound | C++ runtime |
-| 2026-10-23 | Stage 1 | Clean configure/build; CLI contract passed six test groups; effective config checked | AiuiLink and AsrAssembler |
-| 2026-10-23 | Architecture reference | Read AMR runner/client/channel/codec/parser/PImpl; adopt layering and worker ownership, retain Boost.Asio | Stage 2 |
-| 2026-10-23 | Runner extraction | Build and CTest 2/2 passed; dedicated thread, cancellation drain, errors, single start and self-join checks | Stage 2 |
-| 2026-10-23 | Namespace | Unified flexiv::micoultra; build and CTest 2/2 passed | Use for new modules |
-| 2026-10-23 | English project text | Build and CTest 2/2 passed; no Chinese text in maintained project files; local document links and Python syntax passed | Stage 2 |
+| 2026-10-23 | Python 实机探针 | 握手、iat 终态、TTS error=0，用户确认出声 | C++ 框架 |
+| 2026-10-23 | 阶段一 | 全新 configure/build，CLI 六组测试通过，生效配置已检查 | 通信与 ASR 合并 |
+| 2026-10-23 | 架构参考 | 已读 AMR runner/client/channel/codec/parser/PImpl，采用分层与线程归属，保留 Boost.Asio | 阶段二 |
+| 2026-10-23 | 提取 runner | 构建、CTest 2/2 通过，验证线程、取消排空、异常、单次启动和自 join 防护 | 阶段二 |
+| 2026-10-23 | 命名空间 | 统一 flexiv::micoultra，构建、CTest 2/2 通过 | 后续模块沿用 |
+| 2026-10-23 | 代码英文注释 | 头文件函数说明、cpp 关键步骤、工具 docstring 使用英文；构建及 CTest 2/2 通过 | 阶段二 |
+| 2026-10-23 | 文档语言澄清 | README、docs、开发约定恢复中文，源码保持英文；仅改文档 | 阶段二 |
 
-Append actual commands, pass/fail results and unverified items after changes. Mark a stage complete only when all its criteria pass; use hardware-pending when only offline work is complete.
+后续追加实际命令、通过/失败和未验证项。所有验收条件满足才标记完成，仅离线通过时标记实机待验证。

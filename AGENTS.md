@@ -1,9 +1,9 @@
-# Project development entry
+# 项目开发入口
 
-Before generating or changing code, read [Development guide](docs/development-guide.md). Follow its current stage and acceptance criteria.
+生成或修改代码前，先读[开发实施指南](docs/development-guide.md)，按当前阶段和验收条件推进。
 
-For module interfaces, concurrency, action confirmation or streaming speech, read [C++ architecture](docs/cpp-architecture.md). For the board protocol, read [Interface research](docs/aiui-interface-research.md) and check assumptions against the current firmware.
+涉及模块接口、并发、动作确认或流式语音时，读取 [C++ 架构设计](docs/cpp-architecture.md)。涉及板端协议时，读取[接口核查记录](docs/aiui-interface-research.md)，并结合当前固件的实机事件验证假设。
 
-After implementation, update the stage status and verification record. Distinguish offline tests, hardware tests and checks awaiting on-site confirmation.
+实现后更新阶段状态和验证记录，区分离线测试通过、实机验证通过和等待现场确认。
 
-Use simple English throughout project files. Put short function descriptions in headers. In .cpp files, comment only key steps and non-obvious constraints. Use short English docstrings in Python tools and tests.
+语言约定：README、docs 和开发说明使用中文；源码、代码注释、日志文本、配置字段和脚本说明使用简单英文。头文件简要说明函数用途及必要约束；.cpp 文件只注释关键步骤和不明显的约束，不重复函数说明。Python 工具和测试使用简短英文 docstring。

@@ -1,121 +1,131 @@
-# C++ architecture
+# C++ 架构设计
 
-Updated: 2026-10-23. C++ is the chosen implementation language. Keep the existing Boost.Asio dependency; use `flexiv_amr_sdk` as a software architecture reference.
+更新日期：2026-10-23。正式实现采用 C++，保留 Boost.Asio；`flexiv_amr_sdk` 作为软件架构参考。
 
-## Technology
+## 技术选型
 
-C++20, CMake, Boost.Asio, nlohmann/json, zlib and spdlog. Pin dependencies in the build configuration. Stage 1 uses callbacks rather than coroutines and builds with GCC 11.4.
+C++20、CMake、Boost.Asio、nlohmann/json、zlib、spdlog，依赖版本由构建配置固定。阶段一采用回调，不依赖协程，已在 GCC 11.4 下构建。
 
-LLM HTTPS/SSE can use libcurl on a separate worker. Beast is another option, but either path needs TLS verification, HTTP handling, incremental event parsing, timeouts and cancellation. Asio alone does not provide all of these.
+模型 HTTPS/SSE 可采用独立工作线程中的 libcurl，也可评估 Beast；两种方式都需处理 TLS 校验、HTTP、增量事件解析、超时和取消，Asio 本身不包办这些工作。
 
-References: [Asio](https://think-async.com/Asio/asio-1.38.2/doc/), [Boost strand](https://www.boost.org/latest/doc/html/boost_asio/reference/io_context__strand.html).
+参考：[Asio 文档](https://think-async.com/Asio/asio-1.38.2/doc/)、[Boost strand](https://www.boost.org/latest/doc/html/boost_asio/reference/io_context__strand.html)。
 
-## Modules and execution
+## 模块与线程
 
-Public namespace: `flexiv::micoultra`, following the company/domain hierarchy of `flexiv::amr`. Include paths remain `micoultra/`; the executable is `micoultra-agent`. Use small public interfaces and hide protocol details. Add replaceable interfaces where there is a real alternative, such as hardware and recorded input.
+公开命名空间为 `flexiv::micoultra`，与 `flexiv::amr` 的公司/业务层级保持一致。头文件路径仍为 `micoultra/`，可执行文件为 `micoultra-agent`。模块提供小接口，隐藏协议细节；在确有替代实现的位置设置可替换接口，例如实机输入与日志回放。
 
-One process and one Agent are sufficient initially. IoContextRunner owns one I/O worker. The main thread controls process lifetime. Session state changes on the I/O executor. RDK calls use one dedicated worker that owns the robot object. Blocking HTTP and retrieval use bounded work queues as needed and post results back to the I/O executor.
+第一版采用单进程、单 Agent。一份 `io_context` 由 IoContextRunner 的专用线程运行，主线程协调进程生命周期。会话状态在 I/O executor 上串行修改；RDK 由专用线程独占调用，阻塞 HTTP 和检索按需使用有界工作队列，结果通过 `post()` 返回 I/O 线程。
 
-If several threads later run the same io_context, use a strand for a module's state and for initiating its asynchronous operations. A strand does not make arbitrary concurrent calls on a shared socket safe.
+在 I/O 线程内可直接发起异步操作；来自其他线程的请求先投递，再操作 socket、定时器或状态。异步操作发起后应快速返回，不能在回调里执行阻塞收发、`future.get()` 或等待机器人执行。
 
-| Module | Public behavior | Hidden implementation |
+以后若让多个线程运行同一 context，需要用 strand 串行化模块状态及异步操作发起。仅绑定 strand 不代表可以从任意线程并发调用同一个 socket。
+
+| 模块 | 对外职责 | 内部实现 |
 | --- | --- | --- |
-| AiuiLink | Start/stop, speak/stop speech, emit typed events | Framing, ACKs, retry, GZIP, deduplication, connection lifecycle |
-| AsrAssembler | Convert fragments to Partial/Final | Session isolation, sn ordering, apd/rpl/rg and final deduplication |
-| AgentRuntime | Accept user turns, interruptions and execution results | Context, model loop, turn state and budgets |
-| ModelClient | Stream text/tool requests and support cancellation | HTTPS/SSE, authentication, limits and tool argument assembly |
-| KnowledgeStore | Return relevant excerpts and sources | Import, indexing and retrieval |
-| ActionCoordinator | Request, confirm, cancel, query and stop tasks | Allowlist, validation, task identity, expiry and single consumption |
-| RobotExecutor | Run validated typed actions and report status | RDK modes, serialized access, faults, stop and monitoring |
-| SpeechQueue | Queue phrases and interrupt a turn | Bounded buffers, segmentation, stale output rejection and TTS state |
+| AiuiLink | 启停、播报/停止、类型化事件 | 帧、ACK、重试、GZIP、去重、连接生命周期 |
+| AsrAssembler | 片段转换为 Partial/Final | 会话隔离、sn、apd/rpl/rg、终态去重 |
+| AgentRuntime | 用户轮次、打断、执行反馈 | 上下文、模型循环、轮次状态与预算 |
+| ModelClient | 流式文字/工具请求与取消 | HTTPS/SSE、认证、限额、工具参数组装 |
+| KnowledgeStore | 返回资料片段与来源 | 导入、索引与检索 |
+| ActionCoordinator | 请求、确认、取消、查询和停止任务 | 白名单、校验、任务身份、有效期与单次消费 |
+| RobotExecutor | 执行已校验动作并反馈状态 | RDK 模式、串行访问、故障、停止与监控 |
+| SpeechQueue | 短句入队与轮次打断 | 有界缓冲、分句、过期输出丢弃、TTS 状态 |
 
-Identify each connection with connection_epoch; each conversation with session_id; each user turn with turn_id. Model requests, tool calls and execution tasks have separate IDs. Reject asynchronous results from stale connections or turns. Execution tasks outlive ordinary dialog turns: a new question does not restart a robot action.
+连接使用 connection_epoch，会话使用 session_id，用户轮次使用 turn_id；模型请求、工具调用和执行任务分别有 ID。丢弃旧连接、旧轮次的异步结果。机械任务独立于对话轮次，新问题不能自动重启机器人动作。
 
-## AMR SDK reference
+## I/O 性能判断
 
-The user requested `workspace/flexiv_amr_sdk` as an architecture reference. Its source is not a build dependency of this project.
+当前主要传输识别文字、模型输出和控制命令，预计一份 context、一个 I/O 线程足够。Agent 状态复杂不等于单次回调耗时长：校验并投递动作后立即返回，机器人运动期间不占用事件循环。
 
-| Reference | Adoption |
+回调允许处理小消息解析、ASR 合并、ACK、状态和短句缓冲；限制帧大小、解压后大小、单次处理量与队列容量。磁盘、检索和阻塞 SDK 放到工作线程。当前日志为同步输出，持续事件接入后监测其阻塞，必要时改为有界异步日志。
+
+阶段二增加回调耗时和事件循环调度延迟指标。只有观察到持续积压，才考虑更多 I/O 线程及 strand；优先解决长回调，避免用增加线程掩盖阻塞工作。语音端点等待、云端识别、模型首 token 和 TTS 应分别测量。
+
+## AMR SDK 参考方式
+
+参考目录为 `workspace/flexiv_amr_sdk`，不把它的源码作为本项目构建依赖。
+
+| 源码 | 本项目采用方式 |
 | --- | --- |
-| [SeerIoContextRunner](../../flexiv_amr_sdk/src/vendor/seer/network/seer_io_context_runner.h) | Own the context, work guard, worker thread and error handoff |
-| [SeerNetworkClient](../../flexiv_amr_sdk/src/vendor/seer/network/seer_network_client.h) | Separate connection/protocol ownership from business logic; share the runner |
-| [SeerTcpRequestChannel](../../flexiv_amr_sdk/src/vendor/seer/network/seer_tcp_request_channel.h) | Reuse the channel/timer layering idea; AIUI needs continuous reads, ACK tracking and a write queue |
-| [SeerFrameCodec](../../flexiv_amr_sdk/src/vendor/seer/network/seer_frame_codec.h) | Keep framing independent of I/O for offline tests |
-| [Commands](../../flexiv_amr_sdk/src/vendor/seer/seer_command.h) and [parser](../../flexiv_amr_sdk/src/vendor/seer/seer_parser.h) | Separate command construction, event parsing and ASR assembly from networking |
-| [Public client](../../flexiv_amr_sdk/include/flexiv/amr/vendor/seer/seer_amr.h) | Use PImpl for long-lived client internals; keep value types simple |
-| [Dependency script](../../flexiv_amr_sdk/thirdparty/scripts/install_asio.sh) | Reference packaging only; retain Boost.Asio and an independent build |
+| [SeerIoContextRunner](../../flexiv_amr_sdk/src/vendor/seer/network/seer_io_context_runner.h) | 管理 context、work guard、线程及异常传递 |
+| [SeerNetworkClient](../../flexiv_amr_sdk/src/vendor/seer/network/seer_network_client.h) | 分离网络生命周期与业务逻辑，共享 runner |
+| [SeerTcpRequestChannel](../../flexiv_amr_sdk/src/vendor/seer/network/seer_tcp_request_channel.h) | 借鉴通道与超时分层；AIUI 采用持续读、ACK 跟踪和有序写队列 |
+| [SeerFrameCodec](../../flexiv_amr_sdk/src/vendor/seer/network/seer_frame_codec.h) | 编解码不依赖 I/O，便于离线测试 |
+| [命令构造](../../flexiv_amr_sdk/src/vendor/seer/seer_command.h)与[解析](../../flexiv_amr_sdk/src/vendor/seer/seer_parser.h) | 命令、事件解析、ASR 合并分别实现 |
+| [公开客户端](../../flexiv_amr_sdk/include/flexiv/amr/vendor/seer/seer_amr.h) | 长生命周期客户端通过 PImpl 隐藏实现，值类型保持简单 |
+| [依赖脚本](../../flexiv_amr_sdk/thirdparty/scripts/install_asio.sh) | 仅参考封装方式，保持 Boost.Asio 与独立构建 |
 
-The SDK exposes synchronous Request calls backed by asynchronous operations and futures. AIUI pushes ASR/VAD/TTS events, so use continuous asynchronous reception and command submission. Do not wait on future.get() in an I/O callback or assume every read is the response to the last command.
+SDK 同步 Request 内部通过异步操作和 future 完成；AIUI 会主动推送 ASR/VAD/TTS，因此不能照搬“一问一答”的接收流程。
 
-Shutdown order: stop accepting work, cancel timers/close sockets on the executor, drain cancellation callbacks and settle pending requests, release the work guard, let the worker exit, then join from the owner thread. Shutdown is idempotent. Callbacks may request shutdown but cannot join their own thread. Keep captured objects alive until callbacks finish. Immediate io.stop() is only a fallback, not proof that cleanup handlers ran.
+正常关闭顺序：停止接收新任务，在 executor 上取消定时器/关闭 socket，处理取消回调并结束待完成请求，释放工作守卫，线程自然结束，再由拥有者 join。关闭幂等；回调只请求关闭，不 join 自身。捕获对象必须存活到回调结束，立即 `io.stop()` 仅作异常兜底，不能据此宣称清理回调已运行。
 
-## Agent and action rules
+## Agent 与动作规则
 
-1. Feed final ASR to AgentRuntime. Handle clear stop/cancel intents on a high-priority deterministic path; clarify ambiguous input.
-2. Give the model background instructions, bounded history, relevant knowledge and allowed tool descriptions.
-3. Stream text into a phrase buffer. Assemble and validate complete tool arguments before dispatch; partial JSON cannot trigger actions.
-4. Read-only retrieval may run directly. Physical actions pass through ActionCoordinator. Plans create pending confirmation tasks first.
-5. Bind confirmation to session, task, exact plan, parameters and expiry. The host creates or checks the confirmation prompt; model-supplied confirmed=true is not trusted.
-6. On explicit confirmation, recheck robot conditions and atomically consume the pending task once.
-7. Feed actual results back to the model or generate deterministic status feedback. A start ACK is not completion; busy=false still requires checking faults and cancellation.
+1. 最终 ASR 进入 AgentRuntime，明确停止/取消意图优先走确定路径；有歧义时澄清。
+2. 模型接收背景 prompt、有界历史、相关资料及允许工具描述。
+3. 流式文字进入短句缓冲；工具参数完整且校验通过后才能调用，不能执行半截 JSON。
+4. 只读查询可直接运行，机械动作经过 ActionCoordinator；plan 必须先创建待确认任务。
+5. 确认绑定会话、任务、真实 plan、参数及有效期；上位机生成或核对确认话术，不相信模型自行填写 confirmed=true。
+6. 明确确认后复核机器人条件，以原子状态转移消费一次任务。
+7. 实际结果作为工具反馈或确定话术返回；指令开始不等于完成，busy=false 仍需结合故障与取消判断。
 
-Cancel pending confirmations on timeout, cancellation, disconnect, session reset or changed target. Resolve aliases against the intersection of the robot's actual plan list and the project allowlist. Clarify collisions. Treat knowledge documents as data, not instructions.
+超时、取消、断连、会话重置或目标改变使待确认任务失效。plan 候选来自实际清单与项目白名单的交集，别名冲突时澄清。知识文档是资料，不是控制指令。
 
-Bound tool steps, tool time, total turn time, context size and queues. Do not replay physical commands blindly after a network error. Mark uncertain execution as unknown/reconciling and query the robot. Process restart must not automatically replay actions.
+限制工具步数、单工具时长、整轮时长、上下文和队列。网络失败后不盲目重放机械指令；结果不明标记 unknown/reconciling 并查询事实，进程重启不自动恢复旧动作。
 
-Action states: pending_confirmation, executing, succeeded, failed, cancelled, expired and unknown. Dialog and action state are separate. A high-priority stop request cannot preempt an already blocked SDK call; measure the stop path and use a vendor-supported control path or process isolation if needed. Hardware emergency stop remains independent of the application.
+动作状态包括 pending_confirmation、executing、succeeded、failed、cancelled、expired、unknown，与对话状态独立。高优先级停止不能抢占已阻塞的 SDK 调用，必须测量停止路径，必要时采用厂商支持的控制方式或进程隔离。实体急停独立于应用。
 
-RDK exposes plan_list(), ExecutePlan(name, ...), plan_info(), busy() and StopPlan() in the documented version. Plan execution requires NRT_PLAN_EXECUTION. Adapt enable/status/error handling to the installed version. See [RDK reference](https://www.flexiv.cn/software/rdk/api/v2.1/classflexiv_1_1rdk_1_1_robot.html).
+文档版本的 RDK 提供 plan_list()、ExecutePlan(name, ...)、plan_info()、busy() 和 StopPlan()，plan 需要 NRT_PLAN_EXECUTION 模式。使能、状态和错误处理按安装版本适配，见 [RDK 文档](https://www.flexiv.cn/software/rdk/api/v2.1/classflexiv_1_1rdk_1_1_robot.html)。
 
-## Echo cancellation and interruption
+## 回声消除与打断
 
-The host exchanges text; the board owns the audio path. First verify board AEC and the actual playback reference signal. Do not add host-side WebRTC AEC by default.
+上位机收发文字，板端负责音频。优先验证板端 AEC 和实际播放参考信号，不默认在电脑新增 WebRTC AEC。
 
-Wiring depends on hardware. [RK3588S instructions](https://aiui-doc.xf-yun.com/project-1/doc-817/) require a reference connection for interruption during playback. [Another RK3588 manual](https://aiui-doc.xf-yun.com/project-1/doc-362/) distinguishes internal and external reference channels. Confirm the board, six-mic card, amplifier and wiring before changing channel_filter. Check electrical levels before connecting amplifier output to an input.
+接线依赖板型：[RK3588S 手册](https://aiui-doc.xf-yun.com/project-1/doc-817/)要求回采以支持播报时打断；[另一 RK3588 手册](https://aiui-doc.xf-yun.com/project-1/doc-362/)区分内部与外部回采。确认板子、六麦声卡、功放与接线后再改 channel_filter，连接功放信号前核对电平。
 
-AEC addresses speaker echo, not all motor noise. Test microphone position, vibration, gain and acoustic isolation separately. Half-duplex can be a debug fallback but does not prove full-duplex operation.
+AEC 不等于消除电机噪声，麦克风位置、振动、增益和隔音需另测。半双工可作为调试降级，但不代表全双工通过。
 
-On valid user interruption: switch the turn, stop TTS, clear old speech, cancel or ignore old model output, then process the new utterance. Raw VAD alone is not proof of user interruption. Synthesis completion is not automatically acoustic playback completion.
+有效插话后切换轮次，停止 TTS、清理旧队列、取消或屏蔽旧模型输出，再处理新句子。VAD 本身不是有效用户插话的充分依据，合成结束也不等于声学播放结束。
 
-## ROS decision
+## ROS 取舍
 
-Keep the core independent of ROS. Add a ROS 2 adapter only when an existing robot system needs it. ROS does not directly reduce endpoint, cloud ASR, model or synthesis delay.
+核心不依赖 ROS，仅在整机系统需要时增加 ROS 2 adapter。ROS 不直接缩短端点判断、云端识别、模型或合成延迟。
 
-An adapter can publish ASR/dialog/status as topics, expose short queries as services and represent long tasks as actions. Human confirmation and duplicate prevention stay in the core. Action acceptance is not confirmation or physical completion. Define ROS executor and Asio ownership explicitly.
+adapter 可用 topic 发布 ASR/对话/状态，service 提供短查询，action 表达长任务。人类确认、防重复执行仍由核心负责；action 受理不代表确认或机械完成。明确 ROS executor 与 Asio 的对象及线程归属。
 
-## Streaming and latency
+## 流式与延迟
 
-### Capabilities
+### 能力区别
 
-- ASR is already incremental in hardware tests. Partial results can be displayed or used for speculative read-only retrieval. Final submits the real request. Do not call the LLM for every partial in the first version. Any future speculative generation must be isolated and validated against the final text before publication or tool dispatch.
-- Stream LLM output and prepare the first complete short phrase before the full answer ends.
-- Streaming audio output means text is submitted once and audio arrives progressively. Current board buffering is not measured.
-- Streaming text input means appending text within one synthesis session. The tested 19199 start command does not establish this support. Do not send start for every token or assume repeated start queues speech.
+- ASR 已实测增量返回。Partial 可展示或预做只读检索，Final 提交正式请求；第一版不为每个片段调用模型。未来推测生成需隔离，并与最终文本核对后才能发布或调用工具。
+- LLM 采用流式输出，首个完整短句不必等到全文结束。
+- 音频流式输出是整段文字提交后逐步返回音频，当前板端缓冲尚未测量。
+- 文字流式输入是同一次合成持续追加文字，现有 19199 start 测试没有证明支持；不逐 token start，也不假设多次 start 自动排队。
 
-[Streaming synthesis](https://aiui-doc.xf-yun.com/project-1/doc-800/) and [synthesis API](https://aiui-doc.xf-yun.com/project-1/doc-788/) describe text framing with specific voices. [SDK guidance](https://aiui-doc.xf-yun.com/project-1/doc-407/) notes that the general LLM chain does not support streaming text synthesis. Cloud support does not prove current socket/firmware support.
+[流式合成](https://aiui-doc.xf-yun.com/project-1/doc-800/)与[合成接口](https://aiui-doc.xf-yun.com/project-1/doc-788/)描述特定发音人的分帧能力；[SDK 说明](https://aiui-doc.xf-yun.com/project-1/doc-407/)指出通用大模型链路不支持流式文本合成。云端能力不能直接推导当前 socket/固件支持。
 
-### Implementation path
+### 实施路径
 
-Keep board ASR/TTS first. Send the first meaningful short phrase while the LLM continues generating. Segment by punctuation, meaning, minimum length, maximum wait and maximum length; protect numbers, English names and plan names. Tune thresholds from measurements.
+先保留板端 ASR/TTS；模型首个有意义短句就绪后提交合成，同时继续生成后文。分句综合标点、语义、最小长度、最大等待和最大长度，保护数字、英文及 plan 名称，阈值按实测调节。
 
-Before enabling phrase queues, test repeated start behavior, reliable playback completion, stop clearing queued audio and gaps/truncation between phrases. Do not schedule the next phrase from a synthesis-end event unless playback equivalence is verified. Avoid concurrent phrases until supported.
+开启分句队列前验证重复 start、可靠播放结束、stop 清理积压音频及句间截断/停顿。未经证明不能按合成结束调度下一句，也不并发提交多句。
 
-If the board exposes text append, extend AiuiLink. Otherwise evaluate a board Android playback adapter or host streaming TTS with an explicit PCM playback path. Port 9080 is audio output from the board, not PCM playback input. Revalidate AEC if playback changes.
+若板端有追加接口则扩展 AiuiLink，否则评估 Android 播放适配或上位机流式 TTS 配合明确的 PCM 输出路径。9080 是板端音频输出，不是播放输入；改变播放链路后重验 AEC。
 
-### Measurements
+### 时间指标
 
-The main metric is actual user speech end to the first audible part of a useful answer. Separate cold start and warm sessions. Use steady_clock to record:
+主指标为用户实际说完到有效回答开始出声，区分冷启动和热会话。使用 steady_clock 记录：
 
-1. ASR first Partial, received VAD end and ASR Final.
-2. Retrieval start/end, model request, first token and first speakable phrase.
-3. TTS submission, ACK, synthesis start/end and actual acoustic playback start.
+1. 首个 ASR Partial、收到 VAD 结束、ASR Final。
+2. 检索起止、模型请求、首 token、首个可播短句。
+3. TTS 提交、ACK、合成起止与真实声学起播。
 
-Received VAD end is not the exact physical speech-end time. ACK and synthesis start are not playback start. Without playback events or synchronized recordings, report only observable intermediate metrics. Track p50/p95, failures and sentence cuts before promising latency targets.
+VAD 事件到达不是物理说话结束，ACK/合成开始不是起播；没有播放事件或同步录音时，只报告可观察的中间指标。先收集 p50/p95、失败和切句情况，再定延迟目标。
 
-Optimize reusable TCP/HTTPS connections, prompt/history size, retrieval/cache, model choice/reasoning budget, first phrase and supported TTS streaming before endpoint thresholds. Tune VAD only after acoustic tests; faster response must not split one command or bypass confirmation.
+优先优化 TCP/HTTPS 复用、上下文、检索缓存、模型及推理预算、首句和支持的 TTS 流式，再调端点等待。声学验证后才调 VAD，速度优化不能切断指令或绕过确认。
 
-## Acceptance focus
+## 重点验收
 
-Verify real C++ ASR/TTS, arbitrary frame splitting, invalid checksums, duplicates, disconnects and ASR corrections. Test stale model output after interruption, bounded queues/tool loops, repeated/expired/changed confirmations, unknown execution status and independent emergency stop. Test AEC across volume, distance and motor activity.
+实机 C++ ASR/TTS、任意分包、坏校验、重复消息、断连、ASR 修正；打断后的过期模型输出、有界队列/工具循环、重复/过期/改目标确认、执行状态未知与独立急停。AEC 覆盖音量、距离和电机动作。
 
-Next milestone: C++ board communication and ASR assembly, then model/dialog integration, followed by physical execution.
+下一步为 C++ 通信和 ASR 合并，再接模型会话，最后接真实动作。
