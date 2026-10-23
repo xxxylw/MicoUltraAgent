@@ -88,6 +88,7 @@ Python 探针已验证：
 - TTS 指令 ACK、合成开始、合成结束 `error:0`，且用户确认扬声器出声。
 - `iat` 增量、`apd`、`rpl/rg` 修正及 `ls:true`，曾识别出完整的“你好”。
 - 板子同时返回自身 `nlp` 回答，后续需明确回答路径，避免双重回复。
+- 9090 人脸通道重试成功：JPEG 尺寸 1432×1228，持续收到 0x0b 元数据和有效人脸框、faceIndex、wakeup；说话人与跟踪 ID 的关联及机械跟随仍待验证，详见说话人跟随文档。
 
 设备上报 AIUI `6.6.0001.0046`、`wakeup_mode:mmsp`，空闲时 `cae_mode:sleep`。ASR 前曾收到带人脸编号的 VAD 事件。单独出现 `server disconnected` 不足以证明断网，应结合唤醒和会话生命周期判断。
 
