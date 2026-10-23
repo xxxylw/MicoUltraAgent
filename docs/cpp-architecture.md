@@ -59,6 +59,8 @@ Runtime 创建依赖并注入 AgentRuntime；AiuiClient 的识别、人脸和连
 
 AgentRuntime 内部维护 RuntimeState、PendingAction 和有界短句容器，用清晰函数组织识别、模型输出、工具确认、打断和状态更新；表情可用 ResolveExpression(state) 这样的纯函数计算。它不解析协议帧、不直接访问 socket、不实现 RDK 驱动，也不渲染动画。
 
+ResolveExpression 对外仅输出 idle、listening、thinking、speaking、working、error，默认优先级为 error > working > speaking > thinking > listening > idle。内部确认、暂停、完成或状态未知等事实保留，不增加表情枚举；后台说话人跟随不自动占用 working。具体映射见表情方案。
+
 AiuiClient 内部按需要设置 AiuiFrameCodec、AsrAssembler 等可测试辅助实现；它们不是额外顶层模块，不各建线程。RobotExecutor 内部管理头部驱动、跟随控制、点头/摇头仲裁及 RDK 适配。目标选择归 AgentRuntime，限速限位和真实电机访问归 RobotExecutor。
 
 当前不为动作确认、短句队列或表情决策分别建立独立控制类。相关校验、取消和去重要求继续保留；仅当实现出现多个复杂策略或并发执行需求时再提取模块。

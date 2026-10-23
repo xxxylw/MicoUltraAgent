@@ -54,6 +54,8 @@ ctest --test-dir build --output-on-failure
 
 所有需要播报的回答、确认问题及状态解释由 LLM 生成，上位机提供真实状态并管理执行校验。AgentRuntime 合并状态，计算表情后通过 DisplayClient 交给 RK Android 端 ExpressionRenderer；表情不等待模型，也不意味着每次状态变化都出声。首版按用户提供的黑底、白色圆角双眼和微笑脸，以 Android Canvas 参数化自绘实现基本顺滑过渡。后续参考 [bloub](https://github.com/jeremy-prt/bloub) 的动画思路完善，不直接移植其网页工程。
 
+表情协议仅使用 **idle、listening、thinking、speaking、working、error** 六种状态，内部任务与连接状态不扩展为新表情。实施顺序为阶段二接人脸数据、阶段三验证说话人关联、阶段四接屏幕表情、阶段六实现实体头部跟踪与动作仲裁、阶段七整机联调，详见实施指南。
+
 本地检索可以配合云端 LLM，但发送给模型的资料片段会离开本机。密钥放在环境变量或被忽略的本地配置中。
 
 ## 运行架构
