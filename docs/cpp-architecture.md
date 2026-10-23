@@ -20,18 +20,48 @@ C++20、CMake、Boost.Asio、nlohmann/json、zlib、spdlog，依赖版本由构�
 
 以后若让多个线程运行同一 context，需要用 strand 串行化模块状态及异步操作发起。仅绑定 strand 不代表可以从任意线程并发调用同一个 socket。
 
-| 模块 | 对外职责 | 内部实现 |
+### 第一版模块清单
+
+下表是后续文档和代码生成的统一命名。模块按职责划分，不代表每项都要新建线程或单独进程，也不预先创建空类。
+
+| 模块 | 职责 | 当前实现情况 |
 | --- | --- | --- |
-| AiuiLink | 启停、播报/停止、类型化事件 | 帧、ACK、重试、GZIP、去重、连接生命周期 |
-| AsrAssembler | 片段转换为 Partial/Final | 会话隔离、sn、apd/rpl/rg、终态去重 |
-| AgentRuntime | 用户轮次、打断、执行反馈 | 上下文、模型循环、轮次状态与预算 |
-| ModelClient | 流式文字/工具请求与取消 | HTTPS/SSE、认证、限额、工具参数组装 |
-| KnowledgeStore | 返回资料片段与来源 | 导入、索引与检索 |
-| ActionCoordinator | 请求、确认、取消、查询和停止任务 | 白名单、校验、任务身份、有效期与单次消费 |
-| RobotExecutor | 执行已校验动作并反馈状态 | RDK 模式、串行访问、故障、停止与监控 |
-| SpeechQueue | 短句入队与轮次打断 | 有界缓冲、分句、过期输出丢弃、TTS 状态 |
-| PresentationController | 合并状态并输出呈现快照 | 故障/任务/对话优先级、临时动画期限、轮次去重 |
-| ExpressionLink | 发送当前呈现状态并报告显示端健康 | 独立显示通道、版本/sequence、重连快照、有限队列 |
+| Runtime | 应用入口的组合与生命周期：读取配置、创建模块、启动与关闭 | 已有 run() 组合逻辑，暂不要求 Runtime 类 |
+| IoContextRunner | 拥有一份 io_context 和专用 I/O 线程，管理工作守卫、join 与异常传递 | 已实现 |
+| AiuiClient | 连接讯飞板，收发 ASR/TTS 与人脸数据，向业务输出类型化事件 | 待阶段二实现 |
+| ModelClient | 模型 HTTP/SSE、流式文本及完整工具请求，支持超时与取消 | 待阶段四实现 |
+| AgentRuntime | 统一交互流程：上下文、工具调度、动作确认、短句队列、目标选择和表情决策 | 待阶段四起实现 |
+| KnowledgeBase | 管理本地资料、索引与检索，返回片段和来源 | 待阶段五实现，保留独立模块 |
+| RobotExecutor | 头部及 Flexiv 实机访问，执行/停止/监控，并返回真实状态 | 待阶段六实现 |
+| DisplayClient | 向 RK 显示程序发送语义状态、处理重连快照和显示健康 | 待阶段四起实现 |
+
+RK Android 端另有 ExpressionRenderer，负责本地素材、动画和过渡。它与上位机分开部署，但不决定任务是否执行或完成。
+
+```text
+Runtime
+├── IoContextRunner
+├── AiuiClient
+├── ModelClient
+├── KnowledgeBase
+├── RobotExecutor
+├── DisplayClient ── RK Android ExpressionRenderer
+└── AgentRuntime
+    ├── 对话与工具流程
+    ├── 待确认任务与动作状态
+    ├── 有界短句队列与打断
+    ├── 交互目标选择
+    └── 表情状态决策
+```
+
+### 模块之间如何调用
+
+Runtime 创建依赖并注入 AgentRuntime；AiuiClient 的识别、人脸和连接事件交给 AgentRuntime，后者调用 ModelClient 或 KnowledgeBase，消费模型结果后提交播报、已确认动作或屏幕状态。RobotExecutor 与 DisplayClient 的结果作为事件返回，由 AgentRuntime 更新状态。所有需要播报的内容来自 LLM，不从表情映射或动作状态生成固定话术。
+
+AgentRuntime 内部维护 RuntimeState、PendingAction 和有界短句容器，用清晰函数组织识别、模型输出、工具确认、打断和状态更新；表情可用 ResolveExpression(state) 这样的纯函数计算。它不解析协议帧、不直接访问 socket、不实现 RDK 驱动，也不渲染动画。
+
+AiuiClient 内部按需要设置 AiuiFrameCodec、AsrAssembler 等可测试辅助实现；它们不是额外顶层模块，不各建线程。RobotExecutor 内部管理头部驱动、跟随控制、点头/摇头仲裁及 RDK 适配。目标选择归 AgentRuntime，限速限位和真实电机访问归 RobotExecutor。
+
+当前不为动作确认、短句队列或表情决策分别建立独立控制类。相关校验、取消和去重要求继续保留；仅当实现出现多个复杂策略或并发执行需求时再提取模块。
 
 连接使用 connection_epoch，会话使用 session_id，用户轮次使用 turn_id；模型请求、工具调用和执行任务分别有 ID。丢弃旧连接、旧轮次的异步结果。机械任务独立于对话轮次，新问题不能自动重启机器人动作。
 
@@ -63,12 +93,12 @@ SDK 同步 Request 内部通过异步操作和 future 完成；AIUI 会主动推
 
 ## Agent 与动作规则
 
-所有用户可听的回复由 LLM 生成，包括确认问题与状态解释；程序管理真实事实、工具权限和执行流程。参考需求中的固定话术不作为模板播报。状态变化可立即切表情，无需等待 LLM，也不要求每次变化都主动讲话。详细职责与 RK 显示设计见[状态与屏幕表情](expression-presentation.md)。
+所有用户可听的回复由 LLM 生成，包括确认问题与状态解释；程序管理真实事实、工具权限和执行流程。参考需求中的固定话术不作为模板播报。AgentRuntime 立即计算并通过 DisplayClient 更新表情，无需等待 LLM，也不要求每次变化都主动讲话。详细职责与 RK 显示设计见[状态与屏幕表情](expression-presentation.md)。
 
 1. 最终 ASR 进入 AgentRuntime，明确停止/取消意图优先走确定路径；有歧义时澄清。
 2. 模型接收背景 prompt、有界历史、相关资料及允许工具描述。
 3. 流式文字进入短句缓冲；工具参数完整且校验通过后才能调用，不能执行半截 JSON。
-4. 只读查询可直接运行，机械动作经过 ActionCoordinator；plan 必须先创建待确认任务。
+4. 只读查询可直接运行，机械动作由 AgentRuntime 校验并提交给 RobotExecutor；plan 必须先创建待确认任务。
 5. 确认绑定会话、任务、真实 plan、参数及有效期；上位机生成或核对确认话术，不相信模型自行填写 confirmed=true。
 6. 明确确认后复核机器人条件，以原子状态转移消费一次任务。
 7. 实际结果作为工具反馈或确定话术返回；指令开始不等于完成，busy=false 仍需结合故障与取消判断。
@@ -114,7 +144,7 @@ adapter 可用 topic 发布 ASR/对话/状态，service 提供短查询，action
 
 开启分句队列前验证重复 start、可靠播放结束、stop 清理积压音频及句间截断/停顿。未经证明不能按合成结束调度下一句，也不并发提交多句。
 
-若板端有追加接口则扩展 AiuiLink，否则评估 Android 播放适配或上位机流式 TTS 配合明确的 PCM 输出路径。9080 是板端音频输出，不是播放输入；改变播放链路后重验 AEC。
+若板端有追加接口则扩展 AiuiClient，否则评估 Android 播放适配或上位机流式 TTS 配合明确的 PCM 输出路径。9080 是板端音频输出，不是播放输入；改变播放链路后重验 AEC。
 
 ### 时间指标
 

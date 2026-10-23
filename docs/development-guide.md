@@ -36,6 +36,8 @@ C++ 阶段一已完成，板端通信、模型及真实工具尚未实现。AEC�
 
 业务放在可复用 C++ 库中，先提供 CLI。明确资源归属、取消、超时和队列容量；协议 ACK、合成、播放、机械执行分别建模。
 
+模块统一采用架构文档中的 Runtime、IoContextRunner、AiuiClient、ModelClient、AgentRuntime、KnowledgeBase、RobotExecutor、DisplayClient。动作确认、短句队列与表情映射归 AgentRuntime 内部，知识库独立保留；AsrAssembler 是 AiuiClient 的内部辅助实现，不是新增顶层模块。RK 播放程序称为 ExpressionRenderer。
+
 **语言约定：代码与代码注释使用简单英文，README、docs 和开发说明使用中文。** 头文件简述函数用途及必要的线程、生命周期或错误约束；.cpp 只注释关键步骤和不明显的约束，不重复函数说明。Python 探针和测试使用简短英文 docstring，配置字段与日志文本使用英文。
 
 ## 阶段一：C++ 运行框架
@@ -59,7 +61,7 @@ C++ 阶段一已完成，板端通信、模型及真实工具尚未实现。AEC�
 工作：
 
 - 按架构中的 AMR 参考决定实现，沿用 IoContextRunner 的取消、排空与 join 生命周期。
-- 实现 AiuiLink：TCP 长连接、帧编解码、校验、握手、ACK、重试、GZIP/JSON 和有界退避重连。
+- 实现 AiuiClient：TCP 长连接、帧编解码、校验、握手、ACK、重试、GZIP/JSON 和有界退避重连。
 - 通信路径及时返回 ACK，不等待模型、磁盘和机器人；单一有序写队列，缓冲区存活至写完成。
 - 限制帧缓冲、解压后大小、去重缓存和发送队列；报告坏数据，重连清理旧请求/识别状态，不重放播报或动作。
 - AsrAssembler 按 connection_epoch、sid/stream_id、sn、apd、rpl/rg 合并，输出 Partial 和单次 Final，不直接拼接 filtered。
@@ -90,9 +92,9 @@ C++ 阶段一已完成，板端通信、模型及真实工具尚未实现。AEC�
 
 - 实现 HTTPS、增量 SSE/服务商协议解析、超时和取消；网络块不等于完整模型事件。
 - AgentRuntime 管理会话/轮次、有界历史与工具预算；Final 提交，Partial 初期用于观察。
-- 加入 PresentationController 合并对话、播放、任务与健康事实，按[表情方案](expression-presentation.md)建立快照、优先级和 RK 占位播放器。AgentRuntime 不承载动画资源和渲染细节。
+- 在 AgentRuntime 内合并对话、播放、任务和健康事实，通过表情映射函数建立快照与优先级，DisplayClient 发送给 RK 占位播放器；动画资源和渲染细节仍在 RK，见[表情方案](expression-presentation.md)。
 - 所有语音回复由 LLM 生成，状态变化无需自动播报；不采用参考文档固定话术。确认任务与执行结果仍由程序校验。
-- SpeechQueue 按阶段三已验证方式缓冲语义短句，不播半截数字、名称或工具 JSON。
+- AgentRuntime 内维护有界短句队列，按阶段三已验证方式播报，不播半截数字、名称或工具 JSON。
 - 有效插话时停止播报、清理旧短句、取消或忽略旧模型输出；对话打断与机械停止分别处理。
 - 选择统一回答路径，避免讯飞与上位机回复竞争。
 
@@ -100,13 +102,13 @@ C++ 阶段一已完成，板端通信、模型及真实工具尚未实现。AEC�
 
 ## 阶段五：本地知识库
 
-导入认可的 MICOUltra 与 Flexiv 资料，先用本地 Markdown 和可解释检索，返回来源及片段。资料量和质量需要时再加向量检索。检索片段送云端模型仍会离开本机。
+实现独立 KnowledgeBase，导入认可的 MICOUltra 与 Flexiv 资料，先用本地 Markdown 和可解释检索，返回来源及片段。AgentRuntime 调用检索并组织模型上下文；索引与资料读取不堆进 AgentRuntime。资料量和质量需要时再加向量检索。检索片段送云端模型仍会离开本机。
 
 完成条件：固定问题集覆盖命中、缺失、冲突及无关资料；回答可追溯，缺失不编造。示例资料明确标识，不能当正式产品事实。
 
 ## 阶段六：工具与机器人动作
 
-先实现 ActionCoordinator 和不运动的记录型执行器，再接实际头部协议及安装的 RDK 版本。
+先在 AgentRuntime 内实现待确认任务及工具校验，配合不运动的记录型 RobotExecutor 验证，再接实际头部协议及安装的 RDK 版本；不新增独立确认控制模块。
 
 工作：
 
@@ -140,6 +142,7 @@ C++ 阶段一已完成，板端通信、模型及真实工具尚未实现。AEC�
 | 2026-10-23 | 命名空间 | 统一 flexiv::micoultra，构建、CTest 2/2 通过 | 后续模块沿用 |
 | 2026-10-23 | 代码英文注释 | 头文件函数说明、cpp 关键步骤、工具 docstring 使用英文；构建及 CTest 2/2 通过 | 阶段二 |
 | 2026-10-23 | 文档语言澄清 | README、docs、开发约定恢复中文，源码保持英文；仅改文档 | 阶段二 |
-| 2026-10-23 | 表情呈现设计 | 已读飞书 revision 341 的相关正文和完整表情表；多维表格缺少读取权限。仅借鉴状态与表情，新增独立呈现决策/RK 本地播放器方案，全部语音由 LLM 生成 | 阶段四逐步实现，当前仅文档 |
+| 2026-10-23 | 表情呈现设计 | 已读飞书 revision 341 的相关正文和完整表情表；多维表格缺少读取权限。仅借鉴状态与表情，呈现决策归 AgentRuntime，RK 本地播放器负责渲染，全部语音由 LLM 生成 | 阶段四逐步实现，当前仅文档 |
+| 2026-10-23 | 模块收敛 | 确定八项上位机模块与 RK ExpressionRenderer，独立保留 KnowledgeBase；确认、短句队列、表情和目标选择归 AgentRuntime，文档与图示统一 | 阶段二按统一命名实现 |
 
 后续追加实际命令、通过/失败和未验证项。所有验收条件满足才标记完成，仅离线通过时标记实机待验证。

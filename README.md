@@ -52,7 +52,7 @@ ctest --test-dir build --output-on-failure
 
 工具支持点头、摇头、状态查询和允许调用的 Flexiv plan。用户口述 plan 名称或别名后，上位机匹配真实名称，询问确认，复核机器人条件，再执行一次。反馈区分指令受理、开始、完成、停止、失败和状态未知。
 
-所有需要播报的回答、确认问题及状态解释由 LLM 生成，上位机提供真实状态并管理执行校验。屏幕表情由独立 PresentationController 合并对话、播放、任务与健康状态，再交给 RK Android 端本地播放器；表情不等待模型，也不意味着每次状态变化都出声。角色和动画外观后续设计，当前先确定语义状态和占位素材。
+所有需要播报的回答、确认问题及状态解释由 LLM 生成，上位机提供真实状态并管理执行校验。AgentRuntime 合并对话、播放、任务与健康状态，计算表情后通过 DisplayClient 交给 RK Android 端 ExpressionRenderer；表情不等待模型，也不意味着每次状态变化都出声。角色和动画外观后续设计，当前先确定语义状态和占位素材。
 
 本地检索可以配合云端 LLM，但发送给模型的资料片段会离开本机。密钥放在环境变量或被忽略的本地配置中。
 
@@ -62,27 +62,23 @@ ctest --test-dir build --output-on-failure
 
 一份 `io_context` 由 `IoContextRunner` 的专用线程运行；各 I/O 模块共享执行上下文。会话状态在同一 executor 上修改；阻塞式模型调用、检索和 RDK 按需使用独立、有界的工作队列。RDK 线程独占机器人访问，核心不依赖 ROS。
 
+第一版统一模块为 Runtime、IoContextRunner、AiuiClient、ModelClient、AgentRuntime、KnowledgeBase、RobotExecutor 和 DisplayClient。动作确认、短句队列与表情决策保留在 AgentRuntime 内部；知识库保留为独立模块。完整清单和接口归属见架构文档。
+
 ```mermaid
 flowchart TD
     User[用户语音] --> Board[讯飞板：唤醒与 ASR]
-    Board --> Link[AiuiLink]
+    Board --> Link[AiuiClient]
     Link --> Agent[AgentRuntime]
     Agent --> Model[LLM API]
-    Model <--> Knowledge[本地知识库]
-    Model --> Actions[ActionCoordinator]
-    Actions --> Head[头部驱动]
-    Actions --> RDK[Flexiv RDK]
-    Head --> Agent
-    RDK --> Agent
-    Model --> Speech[SpeechQueue]
-    Agent --> Speech
-    Speech --> Link
+    Agent <--> Knowledge[KnowledgeBase：本地知识库]
+    Model --> Agent
+    Agent --> Executor[RobotExecutor：头部与 RDK]
+    Executor --> Agent
+    Agent --> Link
     Link --> Board
     Board --> Speaker[扬声器]
-    Agent --> Presentation[PresentationController]
-    RDK --> Presentation
-    Speech --> Presentation
-    Presentation --> Display[RK 本地动画与屏幕]
+    Agent --> DisplayClient[DisplayClient]
+    DisplayClient --> Display[RK ExpressionRenderer 与屏幕]
 ```
 
 ## 硬件验证记录

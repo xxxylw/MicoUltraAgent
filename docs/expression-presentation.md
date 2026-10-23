@@ -14,24 +14,22 @@
 
 ## 状态放在哪里
 
-AgentRuntime 管理对话事实，不能把所有显示和动画逻辑都放进去。采用三层：
+AgentRuntime 统一管理交互状态和表情决策，显示通信和动画渲染放到设备适配中。第一版不再单独建立呈现决策模块：
 
 | 层 | 归属 | 责任 |
 | --- | --- | --- |
-| 真实状态 | AgentRuntime、SpeechQueue、ActionCoordinator/RobotExecutor、连接管理 | 分别提供对话、合成/播放、任务、错误与连接事实 |
-| 呈现决策 | 上位机 PresentationController | 合并状态、计算优先级，生成唯一 PresentationState |
-| 动画渲染 | RK Android 端 ExpressionPlayer | 根据语义状态选择本地素材、播放与过渡，不决定业务结果 |
+| 状态与决策 | 上位机 AgentRuntime | 接收 AiuiClient/RobotExecutor 等真实事件，维护任务、播报队列与对话状态，计算唯一表情 |
+| 显示通信 | 上位机 DisplayClient | 发送当前快照、处理版本/重连及显示端健康，不决定业务状态 |
+| 动画渲染 | RK Android 端 ExpressionRenderer | 根据语义状态选择本地素材、播放与过渡，不决定业务结果 |
 
-上位机 Runtime 负责组合这些模块。PresentationController 在现有 I/O executor 上执行轻量状态归并；网络回调只解析和投递，RK 图形渲染在 Android UI/渲染线程执行。
+上位机 Runtime 负责组合这些模块。AgentRuntime 在现有 I/O executor 上运行轻量的状态映射函数，例如 ResolveExpression(state)，不为表情再建线程。网络回调只解析和投递，RK 图形渲染在 Android UI/渲染线程执行。
 
 ```mermaid
 flowchart LR
-    Agent[AgentRuntime：对话状态] --> Present[PresentationController]
-    Speech[SpeechQueue：播放事实] --> Present
-    Robot[任务与机器人真实状态] --> Present
-    Health[连接及错误状态] --> Present
-    Present --> Link[ExpressionLink：专用显示通道]
-    Link --> Player[RK Android ExpressionPlayer]
+    Board[AiuiClient：语音与连接事件] --> Agent[AgentRuntime：对话、播报队列和表情决策]
+    Robot[RobotExecutor：任务真实状态] --> Agent
+    Agent --> Link[DisplayClient：专用显示通道]
+    Link --> Player[RK Android ExpressionRenderer]
     Assets[RK 本地素材与映射] --> Player
     Facts[真实上下文和执行结果] --> LLM[LLM 生成全部回复]
     LLM --> TTS[TTS 文字播报]
@@ -46,7 +44,7 @@ flowchart LR
 | 无任务交互、系统可用 | 当前状态快照 | idle |
 | 已唤醒并等待用户说话 | 有效唤醒与收音状态，不仅是 TCP 连接成功 | listening |
 | 最终 ASR 已提交，等待检索/模型或首段回答 | AgentRuntime | thinking |
-| 需要用户确认明确任务 | ActionCoordinator pending_confirmation | awaiting_confirmation |
+| 需要用户确认明确任务 | AgentRuntime 的 pending_confirmation | awaiting_confirmation |
 | 实际开始播报 | 已核实的播放状态 | speaking |
 | 工程已准备但未开始 | 控制系统事实，不等于待确认 | ready |
 | 工程运行/暂停 | RobotExecutor 的实际状态 | running / paused |
@@ -67,13 +65,13 @@ thinking 在首个完整回答开始播报后可切 speaking；模型仍在生�
 
 临时成功/未听清等动画绑定明确事件与期限；到期后依据最新快照重新计算，不恢复缓存中的旧表情。相同语义状态保持连续播放，不因每个 token、心跳或重复事件重启动画。
 
-跟随说话人的 gaze_target 是可选呈现参数，可让眼睛朝向交互目标；它与实体头部运动、任务状态各自独立。头部跟随由已设计的跟随控制器负责，表情模块不直接写电机。
+跟随说话人的 gaze_target 是可选呈现参数，可让眼睛朝向交互目标；它与实体头部运动、任务状态各自独立。AgentRuntime 选择目标，RobotExecutor 内部执行头部跟随与运动仲裁；显示路径不直接写电机。
 
 ## 语音回复全部由 LLM 生成
 
 状态机负责事实与流程，LLM 负责语言表达。给模型的上下文包括当前对话状态、真实任务/故障、工具结果、待确认任务、是否允许宣称开始或完成；不把参考文档话术做成必播模板。
 
-确认问题也由 LLM 生成，但真实 plan、参数、有效期和确认是否成立由 ActionCoordinator 管理。模型生成的话术需与待确认任务一致；不能由模型自行声称已确认、已执行或已恢复。
+确认问题也由 LLM 生成，但真实 plan、参数、有效期和确认是否成立由 AgentRuntime 管理。模型生成的话术需与待确认任务一致；不能由模型自行声称已确认、已执行或已恢复。
 
 表情切换与语音生成没有强绑定：进入 thinking/fault 就能立即更新屏幕，不必等模型回复；状态变化也不意味着每次都必须出声。需要主动播报的事件先经去重和优先级管理，再触发 LLM 生成，避免重复状态上报造成重复讲话。
 
@@ -91,7 +89,7 @@ LLM 本身不可用时可显示 request_error/offline 并记录诊断；当前�
 
 ## 显示通信协议建议
 
-ExpressionLink 使用专用显示通道，不向 AIUI 19199 塞入未经支持的表情命令。首版建议由 RK 显示程序主动连接上位机 WebSocket endpoint；端口、接口绑定、鉴权与 Android 网络配置在实现时明确。若开发包已有合适自定义通道，则核实后替换传输，不改变语义模型。
+DisplayClient 使用专用显示通道，不向 AIUI 19199 塞入未经支持的表情命令。首版建议由 RK 显示程序主动连接上位机 WebSocket endpoint；端口、接口绑定、鉴权与 Android 网络配置在实现时明确。若开发包已有合适自定义通道，则核实后替换传输，不改变语义模型。
 
 以下仅为项目自定义协议草案，不是讯飞现有接口：
 
@@ -118,8 +116,8 @@ ExpressionLink 使用专用显示通道，不向 AIUI 19199 塞入未经支持�
 
 ## 实施顺序与验收
 
-1. 在阶段四加入对话状态、呈现快照和本地日志观察器，先用测试状态验证仲裁，不依赖真实角色。
-2. 实现 RK Android 最小播放器和独立 ExpressionLink，验证 idle/listening/thinking/fault 占位动画，提供开发预览。
+1. 在阶段四给 AgentRuntime 加入对话/播报/任务状态与表情映射函数，先用测试状态验证优先级，不依赖真实角色。
+2. 实现 RK Android 最小播放器和独立 DisplayClient，验证 idle/listening/thinking/fault 占位动画，提供开发预览。
 3. 接入已核实的 TTS 播放反馈与真实任务状态，验证中途打断、故障优先级和成功短暂提示。
 4. 阶段六统一工程状态、确认与动作；阶段七验证 APK 开机启动、断线重连、状态过期、资源缺失和长期渲染。
 5. 角色与视觉确定后替换素材映射，复测播放性能，不改核心状态接口。
