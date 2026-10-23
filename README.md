@@ -34,6 +34,7 @@ ctest --test-dir build --output-on-failure
 - [开发实施指南](docs/development-guide.md)：实施顺序、阶段状态与验收条件。
 - [C++ 架构设计](docs/cpp-architecture.md)：模块分工、线程、流式语音和动作规则。
 - [接口核查记录](docs/aiui-interface-research.md)：讯飞官方能力依据和硬件待验证项。
+- [说话人跟随](docs/speaker-following.md)：人脸数据、目标关联、头部朝向控制与验证计划。
 - [开发约定](AGENTS.md)：后续代码生成入口。
 
 ## 版本管理
