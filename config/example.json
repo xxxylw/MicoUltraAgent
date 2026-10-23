@@ -1,5 +1,6 @@
 {
   "board": {"host": "10.42.0.50", "port": 19199},
+  "video": {"port": 9090, "enabled": true, "receive_images": false},
   "timeouts": {"connect_ms": 3000, "ack_ms": 300},
   "logging": {"level": "info"}
 }

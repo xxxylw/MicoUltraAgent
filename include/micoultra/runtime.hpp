@@ -7,7 +7,7 @@
 namespace flexiv::micoultra {
 
 /// Run until a signal or timeout requests shutdown.
-/// Return 0 on success; propagate failures. No board connection yet.
-int run(const Config& config, std::optional<int> run_for_ms);
+/// Return 0 on orderly shutdown; propagate unexpected runtime failures.
+int run(const Options& options);
 
 }  // namespace flexiv::micoultra

@@ -41,6 +41,9 @@ class CliTests(unittest.TestCase):
         for args in [('--port', '65536'), ('--port', '-1'), ('--port', '2x'),
                      ('--host', 'garbage'), ('--host', '0.0.0.0'),
                      ('--ack-timeout-ms', '0'), ('--log-level', 'bogus'),
+                     ('--images', 'yes'), ('--video-port', '0'),
+                     ('--faces', 'off', '--images', 'on'), ('--offline', '--tts', 'test'),
+                     ('--tts', 'test', '--stop-tts'),
                      ('--run-for-ms', '0'), ('--port',), ('--unknown',)]:
             with self.subTest(args=args):
                 result = self.invoke(*args, '--check-config')
@@ -53,7 +56,7 @@ class CliTests(unittest.TestCase):
             path = Path(directory) / 'config.json'
             for data in ['not-json', '[]', '{"board":{"port":70000}}',
                          '{"board":{"port":1.5}}', '{"board":{"port":true}}',
-                         '{"logging":{"level":3}}', '{"api_key":"private-secret"}']:
+                         '{"logging":{"level":3}}', '{"video":{"enabled":1}}', '{"api_key":"private-secret"}']:
                 path.write_text(data)
                 result = self.invoke('--config', str(path), '--check-config')
                 self.assertEqual(result.returncode, 2, data)
@@ -63,7 +66,7 @@ class CliTests(unittest.TestCase):
 
     def test_timed_shutdown_logs(self):
         """Check timed shutdown events and elapsed time."""
-        result = self.invoke('--run-for-ms', '20')
+        result = self.invoke('--offline', '--run-for-ms', '20')
         self.assertEqual(result.returncode, 0, result.stderr)
         events = [json.loads(line) for line in result.stderr.splitlines()]
         self.assertEqual([item['event'] for item in events],
@@ -76,7 +79,7 @@ class CliTests(unittest.TestCase):
         """Check orderly shutdown for SIGINT and SIGTERM."""
         for signum in (signal.SIGINT, signal.SIGTERM):
             with self.subTest(signal=signum):
-                with subprocess.Popen([EXECUTABLE], stdout=subprocess.PIPE,
+                with subprocess.Popen([EXECUTABLE, '--offline'], stdout=subprocess.PIPE,
                                       stderr=subprocess.PIPE, text=True) as process:
                     try:
                         started = json.loads(process.stderr.readline())

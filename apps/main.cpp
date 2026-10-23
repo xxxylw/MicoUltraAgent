@@ -19,7 +19,7 @@ int main(int argc, char* argv[]) {
             std::cout << flexiv::micoultra::describe(options.config).dump(2) << '\n';
             return 0;
         }
-        return flexiv::micoultra::run(options.config, options.run_for_ms);
+        return flexiv::micoultra::run(options);
     } catch (const std::invalid_argument& error) {
         // Return 2 for config errors; JSON escaping keeps each event on one line.
         std::cerr << nlohmann::json({{"event", "config.error"}, {"level", "error"},

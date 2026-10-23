@@ -28,7 +28,7 @@ C++20、CMake、Boost.Asio、nlohmann/json、zlib、spdlog，依赖版本由构�
 | --- | --- | --- |
 | Runtime | 应用入口的组合与生命周期：读取配置、创建模块、启动与关闭 | 已有 run() 组合逻辑，暂不要求 Runtime 类 |
 | IoContextRunner | 拥有一份 io_context 和专用 I/O 线程，管理工作守卫、join 与异常传递 | 已实现 |
-| AiuiClient | 连接讯飞板，收发 ASR/TTS 与人脸数据，向业务输出类型化事件 | 待阶段二实现 |
+| AiuiClient | 连接讯飞板，收发 ASR/TTS 与人脸数据，向业务输出类型化事件 | 已实现，实机验收见阶段二记录 |
 | ModelClient | 模型 HTTP/SSE、流式文本及完整工具请求，支持超时与取消 | 待阶段四实现 |
 | AgentRuntime | 统一交互流程：上下文、工具调度、动作确认、短句队列、目标选择和表情决策 | 待阶段四起实现 |
 | KnowledgeBase | 管理本地资料、索引与检索，返回片段和来源 | 待阶段五实现，保留独立模块 |
@@ -61,7 +61,7 @@ AgentRuntime 内部维护 RuntimeState、PendingAction 和有界短句容器，�
 
 ResolveExpression 对外仅输出 idle、listening、thinking、speaking、working、error，默认优先级为 error > working > speaking > thinking > listening > idle。内部确认、暂停、完成或状态未知等事实保留，不增加表情枚举；后台说话人跟随不自动占用 working。具体映射见表情方案。
 
-AiuiClient 内部按需要设置 AiuiFrameCodec、AsrAssembler 等可测试辅助实现；它们不是额外顶层模块，不各建线程。RobotExecutor 内部管理头部驱动、跟随控制、点头/摇头仲裁及 RDK 适配。目标选择归 AgentRuntime，限速限位和真实电机访问归 RobotExecutor。
+AiuiClient 内部已有 Channel、FrameDecoder/EncodeFrame、AsrAssembler 等可测试辅助实现；它们不是额外顶层模块，不各建线程。RobotExecutor 内部管理头部驱动、跟随控制、点头/摇头仲裁及 RDK 适配。目标选择归 AgentRuntime，限速限位和真实电机访问归 RobotExecutor。
 
 当前不为动作确认、短句队列或表情决策分别建立独立控制类。相关校验、取消和去重要求继续保留；仅当实现出现多个复杂策略或并发执行需求时再提取模块。
 
@@ -73,7 +73,7 @@ AiuiClient 内部按需要设置 AiuiFrameCodec、AsrAssembler 等可测试辅�
 
 回调允许处理小消息解析、ASR 合并、ACK、状态和短句缓冲；限制帧大小、解压后大小、单次处理量与队列容量。磁盘、检索和阻塞 SDK 放到工作线程。当前日志为同步输出，持续事件接入后监测其阻塞，必要时改为有界异步日志。
 
-阶段二增加回调耗时和事件循环调度延迟指标。只有观察到持续积压，才考虑更多 I/O 线程及 strand；优先解决长回调，避免用增加线程掩盖阻塞工作。语音端点等待、云端识别、模型首 token 和 TTS 应分别测量。
+阶段二已增加读取回调耗时、写队列/待确认请求峰值和事件循环调度延迟指标。只有观察到持续积压，才考虑更多 I/O 线程及 strand；优先解决长回调，避免用增加线程掩盖阻塞工作。语音端点等待、云端识别、模型首 token 和 TTS 应分别测量。
 
 ## AMR SDK 参考方式
 
@@ -164,4 +164,4 @@ VAD 事件到达不是物理说话结束，ACK/合成开始不是起播；没有
 
 实机 C++ ASR/TTS、任意分包、坏校验、重复消息、断连、ASR 修正；打断后的过期模型输出、有界队列/工具循环、重复/过期/改目标确认、执行状态未知与独立急停。AEC 覆盖音量、距离和电机动作。
 
-下一步为 C++ 通信和 ASR 合并，再接模型会话，最后接真实动作。
+阶段二已实现 C++ 通信和 ASR 合并，测试与未验项见[阶段二记录](stage2-validation.md)。后续先完成播放语义、声学和目标关联核查，再接模型会话，最后接真实动作。

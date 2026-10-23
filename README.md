@@ -2,7 +2,7 @@
 
 MICOUltra 机器人头部的语音交互与动作调度项目。讯飞 AIUI 板负责拾音、唤醒、ASR 和 TTS；上位机负责 LLM 调用、本地知识检索、头部动作和 Flexiv RDK plan 执行。
 
-更新日期：2026-10-23。阶段一已完成，C++ 运行框架可构建且离线测试通过；C++ 板端通信尚未实现。Python 探针已验证基础 ASR/TTS 硬件链路。
+更新日期：2026-10-23。阶段一已完成；阶段二 C++ 通信、ASR 合并、TTS 和人脸数据接入已实现，离线测试通过，基础实机验收通过，具体结果见阶段二记录。尚未接入 LLM、屏幕渲染或舵机驱动。
 
 项目约定：**代码与代码注释使用英文，README 和 docs 使用中文。**
 
@@ -23,16 +23,17 @@ ctest --test-dir build --output-on-failure
 ```bash
 ./build/micoultra-agent --help
 ./build/micoultra-agent --config config/example.json --check-config
-./build/micoultra-agent --config config/example.json --run-for-ms 1000
+./build/micoultra-agent --config config/example.json --offline --run-for-ms 1000
 ./build/micoultra-agent --config config/example.json
 ```
 
-最后一条持续运行，按 Ctrl+C 或发送 SIGTERM 退出。配置优先级为默认值、显式 JSON 文件、命令行覆盖。日志以 JSON Lines 输出到 stderr。host 当前接受 IPv4/IPv6 地址，不接受域名。端口及超时参数已预留，阶段二接入通信后生效。
+最后一条持续运行，按 Ctrl+C 或发送 SIGTERM 退出。配置优先级为默认值、显式 JSON 文件、命令行覆盖。日志以 JSON Lines 输出到 stderr。host 当前接受 IPv4/IPv6 地址，不接受域名。不带 --offline 时默认连接板端，接收 ASR 与人脸数据；--images off 默认只交付人脸元数据，混合通道中的图像仍读取并 ACK 后丢弃。
 
 ## 文档入口
 
 - [开发实施指南](docs/development-guide.md)：实施顺序、阶段状态与验收条件。
 - [C++ 架构设计](docs/cpp-architecture.md)：模块分工、线程、流式语音和动作规则。
+- [阶段二运行与验证](docs/stage2-validation.md)：监听、TTS、图像开关、人脸偏差与测试结果。
 - [接口核查记录](docs/aiui-interface-research.md)：讯飞官方能力依据和硬件待验证项。
 - [说话人跟随](docs/speaker-following.md)：人脸数据、目标关联、头部朝向控制与验证计划。
 - [状态与屏幕表情](docs/expression-presentation.md)：Agent/任务状态、呈现仲裁、RK 动画与显示通信。
@@ -99,16 +100,16 @@ Python 探针已验证：
 
 设备上报 AIUI `6.6.0001.0046`、`wakeup_mode:mmsp`，空闲时 `cae_mode:sleep`。ASR 前曾收到带人脸编号的 VAD 事件。单独出现 `server disconnected` 不足以证明断网，应结合唤醒和会话生命周期判断。
 
-尚未验证：AEC、自然插话、连续 TTS 的替换或排队行为、播放结束、TTS 文本流追加，以及关闭默认回答后的独立 ASR/TTS。
+C++ 已读到真实人脸框和偏差，TTS 出声已由用户确认，ASR 最终结果已返回；用户确认识别与原话一致，且本次拔插后持续收数据；连接真正关闭后自动重连的离线测试已通过，详情见阶段二记录。AEC、自然插话、连续 TTS 的替换或排队行为、播放结束、TTS 文本流追加，以及关闭默认回答后的独立 ASR/TTS 仍待验证。
 
-## Python 硬件探针
+## Python 硬件探针（早期联调参照）
 
 ```bash
 python scripts/aiui_probe.py --host 10.42.0.50 --seconds 60
 python scripts/aiui_probe.py --host 10.42.0.50 --seconds 30 --tts 'Hello. This is a voice test.'
 ```
 
-探针支持协议帧、TCP 分包、校验、握手重试、ACK、事件去重与 GZIP，打印原始事件，握手后只发送一次 TTS。它是联调工具，尚不负责 ASR 最终文本合并及自动重连。合成结束不直接代表扬声器播放结束。
+探针支持协议帧、TCP 分包、校验、握手重试、ACK、事件去重与 GZIP，打印原始事件，握手后只发送一次 TTS。它是早期联调工具，正式 C++ 客户端现已负责 ASR 最终文本合并及自动重连；同一板端一次只运行一个客户端。合成结束不直接代表扬声器播放结束。
 
 ## 目录
 

@@ -48,7 +48,7 @@ void read_config(const std::string& path, Config& config) {
         throw std::invalid_argument("invalid JSON config");
     }
     // Reject unknown keys before reading each config section.
-    require_keys(data, {"board", "timeouts", "logging"}, "config");
+    require_keys(data, {"board", "video", "timeouts", "logging"}, "config");
     try {
         if (data.contains("board")) {
             const auto& board = data.at("board");
@@ -58,6 +58,14 @@ void read_config(const std::string& path, Config& config) {
                 config.board_port = static_cast<std::uint16_t>(
                     integer(board.at("port").dump(), "board.port", 1, 65535));
             }
+        }
+        if (data.contains("video")) {
+            const auto& video = data.at("video");
+            require_keys(video, {"port", "enabled", "receive_images"}, "video");
+            if (video.contains("port")) config.video_port = static_cast<std::uint16_t>(
+                integer(video.at("port").dump(), "video.port", 1, 65535));
+            if (video.contains("enabled")) config.faces_enabled = video.at("enabled").get<bool>();
+            if (video.contains("receive_images")) config.receive_images = video.at("receive_images").get<bool>();
         }
         if (data.contains("timeouts")) {
             const auto& timeouts = data.at("timeouts");
@@ -88,6 +96,8 @@ void validate(const Config& config) {
     if (error || address.is_unspecified() || address.is_multicast()) {
         throw std::invalid_argument("board.host must be a unicast IPv4 or IPv6 address");
     }
+    if (config.receive_images && !config.faces_enabled)
+        throw std::invalid_argument("video.receive_images requires video.enabled");
     const std::vector<std::string> levels{"trace", "debug", "info", "warn", "error", "critical", "off"};
     if (std::find(levels.begin(), levels.end(), config.log_level) == levels.end()) {
         throw std::invalid_argument("logging.level must be trace/debug/info/warn/error/critical/off");
@@ -109,13 +119,17 @@ Options parse_options(const std::vector<std::string>& arguments) {
     std::vector<std::pair<std::string, std::string>> overrides;
     for (std::size_t i = 0; i < arguments.size(); ++i) {
         const auto& key = arguments[i];
+        if (key == "--offline") { result.offline = true; continue; }
+        if (key == "--stop-tts") { result.stop_tts = true; continue; }
+        if (key == "--listen") continue;
         if (key == "--check-config") {
             result.check_config = true;
             continue;
         }
         if (key != "--config" && key != "--host" && key != "--port" &&
             key != "--connect-timeout-ms" && key != "--ack-timeout-ms" &&
-            key != "--log-level" && key != "--run-for-ms") {
+            key != "--log-level" && key != "--run-for-ms" && key != "--video-port" &&
+            key != "--faces" && key != "--images" && key != "--tts") {
             throw std::invalid_argument("unknown option (see --help)");
         }
         if (++i == arguments.size()) {
@@ -131,7 +145,14 @@ Options parse_options(const std::vector<std::string>& arguments) {
     // Apply file values first, then CLI overrides.
     if (config_path) read_config(*config_path, result.config);
     for (const auto& [key, value] : overrides) {
-        if (key == "--host") result.config.board_host = value;
+        if (key == "--tts") result.tts = value;
+        else if (key == "--video-port") result.config.video_port = static_cast<std::uint16_t>(integer(value, key, 1, 65535));
+        else if (key == "--faces" || key == "--images") {
+            if (value != "on" && value != "off") throw std::invalid_argument(key + " requires on or off");
+            if (key == "--faces") result.config.faces_enabled = value == "on";
+            else result.config.receive_images = value == "on";
+        }
+        else if (key == "--host") result.config.board_host = value;
         else if (key == "--port") {
             result.config.board_port = static_cast<std::uint16_t>(integer(value, key, 1, 65535));
         } else if (key == "--connect-timeout-ms") {
@@ -141,6 +162,10 @@ Options parse_options(const std::vector<std::string>& arguments) {
         } else if (key == "--log-level") result.config.log_level = value;
         else if (key == "--run-for-ms") result.run_for_ms = integer(value, key, 1, 86400000);
     }
+    if (result.tts && (result.tts->empty() || result.tts->size() > 16000))
+        throw std::invalid_argument("--tts requires 1..16000 bytes");
+    if ((result.tts && result.stop_tts) || (result.offline && (result.tts || result.stop_tts)))
+        throw std::invalid_argument("incompatible command options");
     validate(result.config);
     return result;
 }
@@ -148,13 +173,21 @@ Options parse_options(const std::vector<std::string>& arguments) {
 nlohmann::json describe(const Config& config) {
     return {{"board", {{"host", config.board_host}, {"port", config.board_port}}},
             {"timeouts", {{"connect_ms", config.connect_timeout_ms}, {"ack_ms", config.ack_timeout_ms}}},
+            {"video", {{"port", config.video_port}, {"enabled", config.faces_enabled}, {"receive_images", config.receive_images}}},
             {"logging", {{"level", config.log_level}}}};
 }
 
 std::string usage() {
-    return R"(MICOUltraAgent 0.1.0 — stage 1 runtime (no board connection yet)
+    return R"(MICOUltraAgent 0.2.0 - AIUI voice and face client
 Usage: micoultra-agent [options]
   --help, -h                 Show help
+  --listen                   Listen to voice and enabled face events (default)
+  --offline                  Run without opening board connections
+  --tts TEXT                 Submit text once after the first handshake
+  --stop-tts                 Submit stop once after the first handshake
+  --faces on|off             Enable face metadata channel (default on)
+  --images on|off            Deliver image bytes locally (default off)
+  --video-port N             Face/video port (default 9090)
   --config PATH              Explicit JSON file (defaults otherwise)
   --host ADDRESS             Board IPv4/IPv6 address (default 10.42.0.50)
   --port N                   Board port (default 19199)
@@ -164,6 +197,8 @@ Usage: micoultra-agent [options]
   --check-config             Validate and print effective config; exit
   --run-for-ms N             Stop after 1..86400000 ms; otherwise wait for signal
 CLI overrides the config file regardless of option order.
+Images off still consumes and ACKs image frames; no remote stream-disable is assumed.
+TTS ACK is not synthesis or playback completion. No motor commands are sent.
 SIGINT/SIGTERM trigger orderly shutdown. Logs are JSON Lines on stderr.
 )";
 }
