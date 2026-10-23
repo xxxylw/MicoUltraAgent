@@ -1,0 +1,8 @@
+__pycache__/
+logs/
+.deps/
+build*/
+config/local*.json
+.env
+.env.*
+!.env.example

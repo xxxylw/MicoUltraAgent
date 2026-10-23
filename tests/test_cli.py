@@ -1,0 +1,97 @@
+"""Black-box CLI/config/lifecycle contract; no board or network needed."""
+import json
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+import unittest
+
+EXECUTABLE = str(Path(sys.argv.pop(1)).resolve())
+
+
+class CliTests(unittest.TestCase):
+    def invoke(self, *args):
+        """Run the CLI and capture output with a timeout."""
+        return subprocess.run([EXECUTABLE, *args], capture_output=True, text=True, timeout=3)
+
+    def test_help_without_hardware(self):
+        """Check help without hardware."""
+        result = self.invoke('--help')
+        self.assertEqual(result.returncode, 0)
+        self.assertIn('--check-config', result.stdout)
+
+    def test_file_and_cli_precedence(self):
+        """Check file merging and CLI override order."""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'config.json'
+            path.write_text(json.dumps({'board': {'host': '127.0.0.1', 'port': 2345},
+                                        'logging': {'level': 'debug'}}))
+            for args in [('--port', '3456', '--config', str(path)),
+                         ('--config', str(path), '--port', '3456')]:
+                result = self.invoke(*args, '--check-config')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                data = json.loads(result.stdout)
+                self.assertEqual(data['board'], {'host': '127.0.0.1', 'port': 3456})
+                self.assertEqual(data['timeouts']['ack_ms'], 300)
+                self.assertEqual(data['logging']['level'], 'debug')
+
+    def test_invalid_cli(self):
+        """Check invalid options return exit code 2."""
+        for args in [('--port', '65536'), ('--port', '-1'), ('--port', '2x'),
+                     ('--host', 'garbage'), ('--host', '0.0.0.0'),
+                     ('--ack-timeout-ms', '0'), ('--log-level', 'bogus'),
+                     ('--run-for-ms', '0'), ('--port',), ('--unknown',)]:
+            with self.subTest(args=args):
+                result = self.invoke(*args, '--check-config')
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(json.loads(result.stderr)['event'], 'config.error')
+
+    def test_invalid_files(self):
+        """Reject invalid config without exposing secrets."""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'config.json'
+            for data in ['not-json', '[]', '{"board":{"port":70000}}',
+                         '{"board":{"port":1.5}}', '{"board":{"port":true}}',
+                         '{"logging":{"level":3}}', '{"api_key":"private-secret"}']:
+                path.write_text(data)
+                result = self.invoke('--config', str(path), '--check-config')
+                self.assertEqual(result.returncode, 2, data)
+                self.assertNotIn('private-secret', result.stderr)
+            result = self.invoke('--config', str(path.parent / 'missing'), '--check-config')
+            self.assertEqual(result.returncode, 2)
+
+    def test_timed_shutdown_logs(self):
+        """Check timed shutdown events and elapsed time."""
+        result = self.invoke('--run-for-ms', '20')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        events = [json.loads(line) for line in result.stderr.splitlines()]
+        self.assertEqual([item['event'] for item in events],
+                         ['runtime.started', 'runtime.stopping', 'runtime.stopped'])
+        self.assertFalse(events[0]['board_connected'])
+        self.assertEqual(events[1]['reason'], 'duration')
+        self.assertGreaterEqual(events[-1]['elapsed_ms'], 20)
+
+    def test_signals(self):
+        """Check orderly shutdown for SIGINT and SIGTERM."""
+        for signum in (signal.SIGINT, signal.SIGTERM):
+            with self.subTest(signal=signum):
+                with subprocess.Popen([EXECUTABLE], stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE, text=True) as process:
+                    try:
+                        started = json.loads(process.stderr.readline())
+                        self.assertEqual(started['event'], 'runtime.started')
+                        process.send_signal(signum)
+                        _, stderr = process.communicate(timeout=3)
+                        self.assertEqual(process.returncode, 0, stderr)
+                        events = [json.loads(line) for line in stderr.splitlines()]
+                        self.assertEqual(events[0]['signal'], signum)
+                        self.assertEqual(events[-1]['event'], 'runtime.stopped')
+                    finally:
+                        if process.poll() is None:
+                            process.kill()
+                            process.wait()
+
+
+if __name__ == '__main__':
+    unittest.main()
