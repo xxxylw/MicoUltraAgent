@@ -35,7 +35,10 @@ ctest --test-dir build --output-on-failure
 - [C++ 架构设计](docs/cpp-architecture.md)：模块分工、线程、流式语音和动作规则。
 - [接口核查记录](docs/aiui-interface-research.md)：讯飞官方能力依据和硬件待验证项。
 - [说话人跟随](docs/speaker-following.md)：人脸数据、目标关联、头部朝向控制与验证计划。
+- [状态与屏幕表情](docs/expression-presentation.md)：Agent/任务状态、呈现仲裁、RK 动画与显示通信。
 - [开发约定](AGENTS.md)：后续代码生成入口。
+
+产品参考：[头部交互需求](https://flexivrobotics.feishu.cn/docx/RYIPdBtcgo2Q9HxGAkpcqHBunEc)，本次读取 revision 341 的相关正文与表情表；嵌入多维表格尚未获读取权限。该文档仅作为状态与表情参考，不引入固定回复或命令处理规则。
 
 ## 版本管理
 
@@ -48,6 +51,8 @@ ctest --test-dir build --output-on-failure
 机器人结合背景 prompt 与本地资料回答问题，资料包括 MICOUltra 产品定位、功能、Flexiv 公司背景及演示说明。“产品定位”和实时空间定位分别处理，后者需要定位系统工具。
 
 工具支持点头、摇头、状态查询和允许调用的 Flexiv plan。用户口述 plan 名称或别名后，上位机匹配真实名称，询问确认，复核机器人条件，再执行一次。反馈区分指令受理、开始、完成、停止、失败和状态未知。
+
+所有需要播报的回答、确认问题及状态解释由 LLM 生成，上位机提供真实状态并管理执行校验。屏幕表情由独立 PresentationController 合并对话、播放、任务与健康状态，再交给 RK Android 端本地播放器；表情不等待模型，也不意味着每次状态变化都出声。角色和动画外观后续设计，当前先确定语义状态和占位素材。
 
 本地检索可以配合云端 LLM，但发送给模型的资料片段会离开本机。密钥放在环境变量或被忽略的本地配置中。
 
@@ -74,6 +79,10 @@ flowchart TD
     Speech --> Link
     Link --> Board
     Board --> Speaker[扬声器]
+    Agent --> Presentation[PresentationController]
+    RDK --> Presentation
+    Speech --> Presentation
+    Presentation --> Display[RK 本地动画与屏幕]
 ```
 
 ## 硬件验证记录
