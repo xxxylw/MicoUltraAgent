@@ -35,7 +35,7 @@ C++20、CMake、Boost.Asio、nlohmann/json、zlib、spdlog，依赖版本由构�
 | RobotExecutor | 头部及 Flexiv 实机访问，执行/停止/监控，并返回真实状态 | 待阶段六实现 |
 | DisplayClient | 向 RK 显示程序发送语义状态、处理重连快照和显示健康 | 待阶段四起实现 |
 
-RK Android 端另有 ExpressionRenderer，负责本地素材、动画和过渡。它与上位机分开部署，但不决定任务是否执行或完成。
+RK Android 端另有 ExpressionRenderer，首版通过自定义 View + Canvas 参数化绘制用户提供的双眼微笑脸，在本地完成眨眼和基本顺滑过渡。后续参考 bloub 的动画思路，不新增上位机模块，也不直接引入网页工程；细节见[表情方案](expression-presentation.md)。它与上位机分开部署，但不决定任务是否执行或完成。
 
 ```text
 Runtime
