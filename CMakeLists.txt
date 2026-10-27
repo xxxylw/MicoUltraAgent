@@ -51,6 +51,8 @@ if(BUILD_TESTING)
   add_test(NAME cli_contract COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cli.py" "$<TARGET_FILE:micoultra-agent>")
   set_tests_properties(cli_contract PROPERTIES TIMEOUT 20)
+  add_test(NAME web_storage COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/web/test_rolling_log.py")
+  set_tests_properties(web_storage PROPERTIES TIMEOUT 10)
   add_test(NAME web_panel COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/web/test_server.py" "$<TARGET_FILE:micoultra-agent>")
   set_tests_properties(web_panel PROPERTIES TIMEOUT 30 LABELS "loopback")
   add_test(NAME aiui_integration COMMAND "${Python3_EXECUTABLE}"

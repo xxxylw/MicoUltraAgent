@@ -3,7 +3,6 @@
 import argparse
 import collections
 import json
-import os
 from pathlib import Path
 import signal
 import struct
@@ -13,8 +12,38 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
+from rolling_log import RollingLog
+
 ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parent
+
+
+class BoundedRecords:
+    def __init__(self, maxlen, max_bytes):
+        """Evict oldest records by both count and encoded payload bytes."""
+        self.maxlen = maxlen
+        self.max_bytes = max_bytes
+        self.bytes = 0
+        self.items = collections.deque()
+
+    def append(self, value, size):
+        """Keep recent records without allowing a large payload to fill memory."""
+        if size > self.max_bytes:
+            return
+        while self.items and (len(self.items) >= self.maxlen or self.bytes + size > self.max_bytes):
+            _, previous_size = self.items.popleft()
+            self.bytes -= previous_size
+        self.items.append((value, size))
+        self.bytes += size
+
+    def __len__(self):
+        return len(self.items)
+
+    def __iter__(self):
+        return (value for value, _ in self.items)
+
+    def __getitem__(self, index):
+        return self.items[index][0]
 
 
 class Bridge:
@@ -22,8 +51,8 @@ class Bridge:
         """Keep bounded history and only the latest camera frame."""
         self.condition = threading.Condition()
         self.command_lock = threading.Lock()
-        self.events = collections.deque(maxlen=512)
-        self.history = collections.deque(maxlen=100)
+        self.events = BoundedRecords(512, 2 * 1024 * 1024)
+        self.history = BoundedRecords(100, 1024 * 1024)
         self.connections = {}
         self.latest_faces = None
         self.latest_asr = None
@@ -31,11 +60,11 @@ class Bridge:
         self.sequence = 0
         self.frame_sequence = 0
         self.alive = False
-        self.event_log = open(str(log_path).replace('.jsonl', '-events.jsonl'), 'a', buffering=1)
-        self.log = open(log_path, 'ab', buffering=0)
+        self.event_log = RollingLog(str(log_path).replace('.jsonl', '-events.jsonl'))
+        self.log = RollingLog(log_path)
         try:
             self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                            stderr=self.log, bufsize=0)
+                                            stderr=subprocess.PIPE, bufsize=0)
         except Exception:
             self.log.close()
             self.event_log.close()
@@ -43,14 +72,17 @@ class Bridge:
         self.alive = True
         self.reader = threading.Thread(target=self.read, daemon=True)
         self.reader.start()
+        self.log_reader = threading.Thread(target=self.read_logs, daemon=True)
+        self.log_reader.start()
 
     def publish(self, event):
         """Assign a local timestamp and wake independent browser subscribers."""
         with self.condition:
             event['server_ms'] = int(time.monotonic() * 1000)
             self.sequence += 1
-            self.events.append((self.sequence, event))
-            self.event_log.write(json.dumps(event, ensure_ascii=False) + '\n')
+            encoded = (json.dumps(event, ensure_ascii=False) + '\n').encode('utf-8')
+            self.events.append((self.sequence, event), len(encoded))
+            self.event_log.write(encoded)
             name = event['event']
             if name == 'board.connection':
                 self.connections[event['channel']] = event
@@ -64,9 +96,9 @@ class Bridge:
             elif name.startswith('asr.'):
                 self.latest_asr = event if name == 'asr.partial' else None
                 if name == 'asr.final':
-                    self.history.append(event)
+                    self.history.append(event, len(encoded))
             elif name in ('web.command', 'tts.event', 'command.ack', 'web.marker'):
-                self.history.append(event)
+                self.history.append(event, len(encoded))
             self.condition.notify_all()
 
     def snapshot(self):
@@ -74,7 +106,24 @@ class Bridge:
         with self.condition:
             return {'event': 'web.snapshot', 'sequence': self.sequence, 'alive': self.alive,
                     'connections': self.connections.copy(), 'faces': self.latest_faces,
-                    'partial': self.latest_asr, 'history': list(self.history)}
+                    'partial': self.latest_asr, 'history': list(self.history),
+                    'storage': {'runtime_log': self.log.stats(), 'event_log': self.event_log.stats(),
+                                'event_limit': self.events.maxlen, 'history_limit': self.history.maxlen,
+                                'event_bytes': self.events.bytes, 'history_bytes': self.history.bytes,
+                                'event_byte_limit': self.events.max_bytes,
+                                'history_byte_limit': self.history.max_bytes,
+                                'video_recording': False}}
+
+    def read_logs(self):
+        """Drain child stderr separately so disk speed cannot block the C++ event loop."""
+        try:
+            while True:
+                line = self.process.stderr.readline(256 * 1024)
+                if not line:
+                    return
+                self.log.write(line)
+        except OSError:
+            pass
 
     def read_exact(self, length):
         """Read one bounded packet field from the child stdout pipe."""
@@ -143,7 +192,8 @@ class Bridge:
                 self.process.kill()
                 self.process.wait()
         self.reader.join(timeout=2)
-        for pipe in (self.process.stdin, self.process.stdout):
+        self.log_reader.join(timeout=2)
+        for pipe in (self.process.stdin, self.process.stdout, self.process.stderr):
             pipe.close()
         self.log.close()
         self.event_log.close()
@@ -254,7 +304,7 @@ def main():
     server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
     server.daemon_threads = True
     server.stopping = False
-    log_path = REPO / 'logs' / ('stage3-web-' + time.strftime('%Y%m%d-%H%M%S') + '.jsonl')
+    log_path = REPO / 'logs' / 'stage3-web-runtime.jsonl'
     log_path.parent.mkdir(exist_ok=True)
     command = [str(args.executable.resolve()), '--web-stdio', '--host', args.host,
                '--port', str(args.board_port), '--video-port', str(args.video_port)]
