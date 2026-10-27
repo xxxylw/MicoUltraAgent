@@ -1,6 +1,7 @@
 #include "channel.hpp"
 
 #include <algorithm>
+#include <exception>
 #include <stdexcept>
 #include <zlib.h>
 
@@ -69,15 +70,21 @@ void Channel::Read(const std::shared_ptr<Connection>& connection) {
             if (error) { self->Disconnect(connection, "read_failed"); return; }
             const auto started = std::chrono::steady_clock::now();
             self->bytes_count_ += count;
+            std::exception_ptr delivery_failure;
             try {
                 connection->decoder.Feed(std::span(connection->read_buffer.data(), count),
-                    [self, connection](Frame&& frame) {
-                        if (self->Current(connection)) self->Receive(connection, std::move(frame));
+                    [self, connection, &delivery_failure](Frame&& frame) {
+                        if (!self->Current(connection) || delivery_failure) return;
+                        try { self->Receive(connection, std::move(frame)); }
+                        catch (...) { delivery_failure = std::current_exception(); }
                     }, [self] { ++self->bad_checksums_; });
             } catch (const std::exception&) {
+                if (delivery_failure) std::rethrow_exception(delivery_failure);
                 self->Disconnect(connection, "invalid_frame");
                 return;
             }
+            // Application failures must not be reported as malformed wire data.
+            if (delivery_failure) std::rethrow_exception(delivery_failure);
             self->max_read_callback_ms_ = std::max(self->max_read_callback_ms_,
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
             if (!self->Current(connection)) return;

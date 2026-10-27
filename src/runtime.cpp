@@ -1,11 +1,12 @@
 #include "micoultra/runtime.hpp"
 #include "micoultra/aiui_client.hpp"
 #include "micoultra/io_context_runner.hpp"
+#include "micoultra/aiui_event_dispatcher.hpp"
+#include "aiui_event_logger.hpp"
 
 #include <chrono>
 #include <csignal>
 #include <memory>
-#include <type_traits>
 #include <utility>
 
 #include <boost/asio.hpp>
@@ -35,58 +36,28 @@ int run(const Options& options) {
     boost::asio::steady_timer timer(io), metrics_timer(io);
     bool stopping = false, command_attempted = false;
     std::unique_ptr<AiuiClient> client;
-    auto last_faces = started - std::chrono::seconds(1);
-    auto last_image = last_faces;
     double max_loop_lag_ms = 0;
-    bool last_faces_empty = true;
-    auto event_handler = [&](const AiuiEvent& event) {
-        std::visit([&](const auto& value) {
-            using T = std::decay_t<decltype(value)>;
-            if constexpr (std::is_same_v<T, ConnectionEvent>) {
-                log("board.connection", {{"channel", value.channel}, {"epoch", value.epoch},
-                    {"ready", value.ready}, {"reason", value.reason}});
-                // One-shot CLI commands are never replayed after reconnect.
-                if (value.channel == "control" && value.ready && !command_attempted) {
-                    command_attempted = true;
-                    try {
-                        if (options.tts) client->Speak(*options.tts);
-                        else if (options.stop_tts) client->StopSpeech();
-                    } catch (const std::exception&) { log("tts.submit_failed"); }
-                }
-            } else if constexpr (std::is_same_v<T, AsrResult>) {
-                nlohmann::json fields{{"epoch", value.epoch}, {"session_id", value.session_id},
-                    {"stream_id", value.stream_id}, {"text", value.text}};
-                if (value.final) fields["final_reason"] = value.final_reason;
-                log(value.final ? "asr.final" : "asr.partial", std::move(fields));
-            } else if constexpr (std::is_same_v<T, FaceFrame>) {
-                const auto now = std::chrono::steady_clock::now();
-                // Business callbacks see every frame; only CLI face logs are rate-limited.
-                if (now - last_faces < std::chrono::milliseconds(200) && value.faces.empty() == last_faces_empty) return;
-                last_faces = now;
-                last_faces_empty = value.faces.empty();
-                nlohmann::json faces = nlohmann::json::array();
-                for (const auto& face : value.faces) faces.push_back({
-                    {"track_id", face.track_id}, {"box", {face.x, face.y, face.width, face.height}},
-                    {"wakeup", face.wakeup}, {"quality", face.quality},
-                    {"center_px", {face.center_x, face.center_y}},
-                    {"offset_px", {face.offset_x_px, face.offset_y_px}},
-                    {"offset_normalized", {face.offset_x_normalized, face.offset_y_normalized}}});
-                log("faces.frame", {{"epoch", value.epoch}, {"frame_index", value.frame_index},
-                    {"image_width", value.image_width}, {"image_height", value.image_height},
-                    {"faces", faces}, {"coordinate_space", "image_right_down"}});
-            } else if constexpr (std::is_same_v<T, ImageFrame>) {
-                const auto now = std::chrono::steady_clock::now();
-                if (now - last_image < std::chrono::seconds(1)) return;
-                last_image = now;
-                log("image.frame", {{"epoch", value.epoch}, {"bytes", value.bytes.size()},
-                    {"width", value.width}, {"height", value.height}, {"format", value.format}});
-            } else if constexpr (std::is_same_v<T, TtsEvent>) {
-                log("tts.event", {{"phase", value.phase}, {"error", value.error}, {"command_id", value.command_id}});
-            } else if constexpr (std::is_same_v<T, VadEvent>) {
-                log("vad.event", {{"status", value.status}, {"face_id", value.face_id}});
-            } else if constexpr (std::is_same_v<T, Diagnostic>) log(value.name.c_str(), value.fields);
-        }, event);
-    };
+    AiuiEventDispatcher dispatcher;
+    detail::AiuiEventLogger event_logger(log);
+    event_logger.SubscribeTo(dispatcher);
+    std::uint64_t control_epoch = 0;
+    bool control_ready = false;
+    dispatcher.Subscribe<ConnectionEvent>([&](const ConnectionEvent& event) {
+        if (event.channel == "control") {
+            control_epoch = event.epoch;
+            control_ready = event.ready;
+        }
+        if (event.channel != "control" || !event.ready || command_attempted) return;
+        command_attempted = true;
+        const auto epoch = event.epoch;
+        // Speak emits a submitted event synchronously; defer it until dispatch completes.
+        boost::asio::post(io, [&, epoch] {
+            if (stopping || !client || control_epoch != epoch || !control_ready) return;
+            if (options.tts) client->Speak(*options.tts);
+            else if (options.stop_tts) client->StopSpeech();
+        });
+    });
+    auto event_handler = [&](const AiuiEvent& event) { dispatcher.Dispatch(event); };
     if (!options.offline) client = std::make_unique<AiuiClient>(io, config, event_handler);
     auto stop = [&](const char* reason, int signal) {
         if (stopping) return;

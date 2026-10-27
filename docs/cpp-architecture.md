@@ -57,6 +57,21 @@ Runtime
 
 Runtime 创建依赖并注入 AgentRuntime；AiuiClient 的识别、人脸和连接事件交给 AgentRuntime，后者调用 ModelClient 或 KnowledgeBase，消费模型结果后提交播报、已确认动作或屏幕状态。RobotExecutor 与 DisplayClient 的结果作为事件返回，由 AgentRuntime 更新状态。所有需要播报的内容来自 LLM，不从表情映射或动作状态生成固定话术。
 
+#### 类型化事件分发（2026-10-27）
+
+已实现 `AiuiEventDispatcher`，作为 Runtime 的内部组装基础设施，不新增顶层业务控制模块。AiuiClient 仍只接收一个 EventHandler，Runtime 将其连接到 `dispatcher.Dispatch(event)`；消费者通过 `Subscribe<T>(handler)` 订阅具体事件类型，每个类型可以注册多个消费者。
+
+内部 `AiuiEventLogger` 注册日志订阅，负责板端事件的 JSON 字段与人脸 200ms、图像 1s 限流；人脸出现/消失立即记录。日志限流只结束当前日志回调，不阻止后续业务订阅者。通用日志时间戳和运行生命周期日志仍由 Runtime 的日志 sink 处理。
+
+约束：
+
+- 启动前完成注册，首次 Dispatch 后订阅列表冻结；无动态退订机制。
+- 只在现有 I/O 线程同步分发，同类型按注册顺序调用。事件以 const 引用借用，不复制图像；回调不能保留引用或阻塞，异步工作自行取得所需数据。
+- 禁止嵌套 Dispatch；会同步产生事件的命令通过 post 投递。首次握手的一次性 CLI 命令已采用此方式，并在执行前复核连接代次、就绪和关闭状态，重连不重放。
+- 某个订阅者抛异常时，当前事件的其余订阅者仍获通知，之后重新抛出首个异常。协议解析与事件交付分开捕获；业务异常不记作 payload_error 或 invalid_frame，而是传至 IoContextRunner 的失败路径。这里不自动恢复失败业务或重试动作。
+
+阶段四为 AgentRuntime 注册 ASR、TTS、VAD、连接等类型；人脸目标选择和表情决策仍归 AgentRuntime，执行与限速限位归 RobotExecutor。播报队列保持 AgentRuntime 内部职责。注册代码不代表这些业务已实现。
+
 AgentRuntime 内部维护 RuntimeState、PendingAction 和有界短句容器，用清晰函数组织识别、模型输出、工具确认、打断和状态更新；表情可用 ResolveExpression(state) 这样的纯函数计算。它不解析协议帧、不直接访问 socket、不实现 RDK 驱动，也不渲染动画。
 
 ResolveExpression 对外仅输出 idle、listening、thinking、speaking、working、error，默认优先级为 error > working > speaking > thinking > listening > idle。内部确认、暂停、完成或状态未知等事实保留，不增加表情枚举；后台说话人跟随不自动占用 working。具体映射见表情方案。

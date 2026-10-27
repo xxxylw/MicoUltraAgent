@@ -17,7 +17,7 @@ find_package(ZLIB 1.2.11 REQUIRED)
 find_package(Threads REQUIRED)
 
 add_library(micoultra_core src/config.cpp src/io_context_runner.cpp src/runtime.cpp
-  src/aiui_client.cpp src/aiui/channel.cpp src/aiui/protocol.cpp)
+  src/aiui_client.cpp src/aiui_event_logger.cpp src/aiui/channel.cpp src/aiui/protocol.cpp)
 target_include_directories(micoultra_core PUBLIC include PRIVATE src)
 target_link_libraries(micoultra_core PUBLIC Boost::headers nlohmann_json::nlohmann_json
   spdlog::spdlog_header_only fmt::fmt-header-only Threads::Threads PRIVATE ZLIB::ZLIB)
@@ -28,6 +28,16 @@ target_compile_options(micoultra-agent PRIVATE -Wall -Wextra -Wpedantic -Wconver
 
 include(CTest)
 if(BUILD_TESTING)
+  add_executable(aiui_callback_failure_test tests/aiui_callback_failure_test.cpp)
+  target_include_directories(aiui_callback_failure_test PRIVATE src)
+  target_link_libraries(aiui_callback_failure_test PRIVATE micoultra_core)
+  add_test(NAME aiui_callback_failure COMMAND aiui_callback_failure_test)
+  set_tests_properties(aiui_callback_failure PROPERTIES TIMEOUT 10 LABELS "loopback")
+  add_executable(aiui_event_dispatcher_test tests/aiui_event_dispatcher_test.cpp)
+  target_include_directories(aiui_event_dispatcher_test PRIVATE src)
+  target_link_libraries(aiui_event_dispatcher_test PRIVATE micoultra_core)
+  add_test(NAME aiui_event_dispatcher COMMAND aiui_event_dispatcher_test)
+  set_tests_properties(aiui_event_dispatcher PROPERTIES TIMEOUT 10)
   add_executable(aiui_protocol_test tests/protocol_test.cpp)
   target_include_directories(aiui_protocol_test PRIVATE src)
   target_link_libraries(aiui_protocol_test PRIVATE micoultra_core ZLIB::ZLIB)

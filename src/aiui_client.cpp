@@ -39,51 +39,59 @@ class AiuiClient::Impl {
 
     void OnControl(std::uint64_t epoch, const detail::Frame& frame) {
         if (frame.type != 4) return;
+        std::vector<AiuiEvent> events;
+        auto emit = [&](AiuiEvent event) { events.push_back(std::move(event)); };
         try {
-            auto data = detail::DecodeJson(frame.payload);
-            const auto type = data.value("type", std::string{});
-            if (type == "tts_event") {
-                const auto& content = data.at("content");
-                const int event = content.at("eventType").get<int>();
-                if (event != 0 && event != 1) {
-                    handler_(Diagnostic{"tts.unknown_event", {{"event_type", event}}});
-                    return;
-                }
-                handler_(TtsEvent{event == 0 ? "synthesis_started" : "synthesis_ended",
-                                  content.value("error", 0), 0});
-            } else if (type == "aiui_event") {
-                const auto& content = data.at("content");
-                const auto event = content.at("eventType").get<int>();
-                if (event != 1) {
-                    handler_(Diagnostic{"board.event", {{"event_type", event}, {"epoch", epoch},
-                        {"arg1", content.value("arg1", 0)}, {"arg2", content.value("arg2", 0)}}});
-                    return;
-                }
-                auto info = content.at("info");
-                if (info.is_string()) info = nlohmann::json::parse(info.get<std::string>());
-                for (const auto& part : info.at("data")) {
-                    const auto& params = part.at("params");
-                    const auto sub = params.value("sub", std::string{});
-                    if (sub == "iat") {
-                        auto result = assembler_.Accept(epoch, content.at("result"));
-                        if (result) { ++asr_events_; handler_(*result); }
-                        ScheduleAsrDeadline();
-                    } else if (sub == "vad") {
-                        const auto as_string = [](const nlohmann::json& value) {
-                            return value.is_string() ? value.get<std::string>() : value.dump();
-                        };
-                        handler_(VadEvent{as_string(params.value("status", nlohmann::json(""))),
-                                          as_string(params.value("faceId", nlohmann::json("")))});
+            auto parse = [&] {
+                auto data = detail::DecodeJson(frame.payload);
+                const auto type = data.value("type", std::string{});
+                if (type == "tts_event") {
+                    const auto& content = data.at("content");
+                    const int event = content.at("eventType").get<int>();
+                    if (event != 0 && event != 1) {
+                        emit(Diagnostic{"tts.unknown_event", {{"event_type", event}}});
+                        return;
+                    }
+                    emit(TtsEvent{event == 0 ? "synthesis_started" : "synthesis_ended",
+                                      content.value("error", 0), 0});
+                } else if (type == "aiui_event") {
+                    const auto& content = data.at("content");
+                    const auto event = content.at("eventType").get<int>();
+                    if (event != 1) {
+                        emit(Diagnostic{"board.event", {{"event_type", event}, {"epoch", epoch},
+                            {"arg1", content.value("arg1", 0)}, {"arg2", content.value("arg2", 0)}}});
+                        return;
+                    }
+                    auto info = content.at("info");
+                    if (info.is_string()) info = nlohmann::json::parse(info.get<std::string>());
+                    for (const auto& part : info.at("data")) {
+                        const auto& params = part.at("params");
+                        const auto sub = params.value("sub", std::string{});
+                        if (sub == "iat") {
+                            auto result = assembler_.Accept(epoch, content.at("result"));
+                            if (result) { ++asr_events_; emit(*result); }
+                            ScheduleAsrDeadline();
+                        } else if (sub == "vad") {
+                            const auto as_string = [](const nlohmann::json& value) {
+                                return value.is_string() ? value.get<std::string>() : value.dump();
+                            };
+                            emit(VadEvent{as_string(params.value("status", nlohmann::json(""))),
+                                              as_string(params.value("faceId", nlohmann::json("")))});
+                        }
                     }
                 }
-            }
+            };
+            parse();
         } catch (const std::exception&) {
             ++parse_errors_;
-            handler_(Diagnostic{"protocol.payload_error", {{"channel", "control"}, {"epoch", epoch}}});
+            emit(Diagnostic{"protocol.payload_error", {{"channel", "control"}, {"epoch", epoch}}});
         }
+        for (const auto& event : events) handler_(event);
     }
 
     void OnVideo(std::uint64_t epoch, detail::Frame&& frame) {
+        std::vector<AiuiEvent> events;
+        auto emit = [&](AiuiEvent event) { events.push_back(std::move(event)); };
         try {
             if (frame.type == 7) {
                 const auto data = detail::DecodeJson(frame.payload);
@@ -92,18 +100,19 @@ class AiuiClient::Impl {
                 if (w <= 0 || h <= 0 || w > 8192 || h > 8192 || (format != 0 && format != 1))
                     throw std::runtime_error("invalid image format");
                 width_ = w; height_ = h; format_ = format;
-                handler_(Diagnostic{"faces.format", {{"width", w}, {"height", h}, {"format", format}}});
+                emit(Diagnostic{"faces.format", {{"width", w}, {"height", h}, {"format", format}}});
             } else if (frame.type == 9 || frame.type == 11) {
                 auto faces = detail::ParseFaces(epoch, width_, height_, detail::DecodeJson(frame.payload));
                 ++face_events_;
-                handler_(faces);
+                emit(std::move(faces));
             } else if (frame.type == 8 && config_.receive_images) {
-                handler_(ImageFrame{epoch, width_, height_, format_, std::move(frame.payload)});
+                emit(ImageFrame{epoch, width_, height_, format_, std::move(frame.payload)});
             }
         } catch (const std::exception&) {
             ++parse_errors_;
-            handler_(Diagnostic{"protocol.payload_error", {{"channel", "faces"}, {"epoch", epoch}}});
+            emit(Diagnostic{"protocol.payload_error", {{"channel", "faces"}, {"epoch", epoch}}});
         }
+        for (const auto& event : events) handler_(event);
     }
 
     Config config_;

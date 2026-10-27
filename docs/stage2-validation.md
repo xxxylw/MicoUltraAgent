@@ -117,3 +117,13 @@ Final 日志增加 `final_reason`：`text_idle_timeout` 表示本地识别结果
 ```
 
 复现构建：`cmake -S . -B build-gcc12 -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON -DCMAKE_CXX_COMPILER=/usr/bin/g++-12`，随后 `cmake --build build-gcc12 --parallel 1`。测试没有连接真实板子，没有执行机械动作。
+
+## 2026-10-27：类型化 dispatcher 与日志订阅者
+
+新增 `include/micoultra/aiui_event_dispatcher.hpp` 与内部 `src/aiui_event_logger.*`。Runtime 中不再包含按事件类型格式化日志的 visit；日志限流保留原有输出语义，不影响其他订阅者。AiuiClient 对外 EventHandler 接口及板端协议保持不变，首次握手 CLI 命令延后到当前分发完成后执行。
+
+新增确定性测试覆盖类型筛选、多订阅者顺序、未订阅事件、注册冻结、嵌套分发拒绝、异常后继续通知及恢复分发标志、人脸/图像日志限流不丢业务帧、图像引用不复制和 ASR Final 日志字段。新增本机模拟板端测试，验证订阅者异常穿过 AiuiClient/Channel 返回运行线程，不被误记为协议解析错误。原有 ASR 500ms、协议、CLI、重连及 TTS 单次执行测试继续运行。
+
+实机语音、人脸和断连恢复尚未针对本次重构复测；本轮测试只使用本机模拟板端。
+
+本次最终验证：`cmake --build build-gcc12 --parallel 2` 成功，`ctest --test-dir build-gcc12 --output-on-failure` 为 6/6 通过（含两项本机回环测试）。新版程序为 `build-gcc12/micoultra-agent`，原 `build/` 程序未更新。
