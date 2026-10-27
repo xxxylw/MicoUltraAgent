@@ -251,6 +251,7 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True
         snapshot = bridge.snapshot()
         cursor = snapshot['sequence']
+        last_heartbeat = 0
         try:
             self.wfile.write(('data: ' + json.dumps(snapshot) + '\n\n').encode())
             self.wfile.flush()
@@ -265,7 +266,9 @@ class Handler(BaseHTTPRequestHandler):
                         pending = [(seq, event) for seq, event in bridge.events if seq > cursor]
                 for cursor, event in pending:
                     self.wfile.write(('data: ' + json.dumps(event, ensure_ascii=False) + '\n\n').encode())
-                self.wfile.write(b': heartbeat\n\n')
+                if time.monotonic() - last_heartbeat >= 2:
+                    self.wfile.write(b'data: {"event":"web.heartbeat"}\n\n')
+                    last_heartbeat = time.monotonic()
                 self.wfile.flush()
         except (OSError, TimeoutError):
             pass

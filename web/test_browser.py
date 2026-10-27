@@ -14,16 +14,22 @@ async def main():
  parser.add_argument('--output-dir',type=Path,default=Path('/tmp/micoultra-web-checks'))
  args=parser.parse_args()
  args.output_dir.mkdir(parents=True,exist_ok=True)
- tabs=json.load(urllib.request.urlopen(f'http://127.0.0.1:{args.debug_port}/json/list'))
- url=next(t['webSocketDebuggerUrl'] for t in tabs if t['type']=='page')
- async with websockets.connect(url,max_size=16*1024*1024) as ws:
+ browser_url=json.load(urllib.request.urlopen(f'http://127.0.0.1:{args.debug_port}/json/version'))['webSocketDebuggerUrl']
+ async with websockets.connect(browser_url,proxy=None) as browser:
+  await browser.send(json.dumps({'id':1,'method':'Target.createTarget','params':{'url':'about:blank'}}))
+  while True:
+   reply=json.loads(await browser.recv())
+   if reply.get('id')==1:
+    target=reply['result']['targetId'];break
+ url=f'ws://127.0.0.1:{args.debug_port}/devtools/page/{target}'
+ async with websockets.connect(url,max_size=16*1024*1024,proxy=None) as ws:
   counter=0;errors=[]
   async def call(method,params=None):
    nonlocal counter
    counter+=1; ident=counter
    await ws.send(json.dumps({'id':ident,'method':method,'params':params or {}}))
    while True:
-    value=json.loads(await ws.recv())
+    value=json.loads(await asyncio.wait_for(ws.recv(),10))
     if value.get('method')=='Runtime.exceptionThrown':errors.append(value)
     if value.get('id')==ident:
      if 'error' in value:raise RuntimeError(value['error'])
@@ -36,19 +42,20 @@ async def main():
   await call('Emulation.setDeviceMetricsOverride',{'width':1440,'height':1200,'deviceScaleFactor':1,'mobile':False})
   await call('Page.navigate',{'url':args.url})
   await asyncio.sleep(2)
-  real=await js("({control:document.getElementById('control-state').textContent,video:document.getElementById('video-state').textContent,width:document.getElementById('camera').width,height:document.getElementById('camera').height,live:document.getElementById('frame-state').textContent,ready:!document.getElementById('speak').disabled})")
+  real=await js("({control:document.getElementById('control-state').textContent,video:document.getElementById('video-state').textContent,width:document.getElementById('camera').naturalWidth,height:document.getElementById('camera').naturalHeight,live:document.getElementById('frame-state').textContent,ready:!document.getElementById('speak').disabled})")
   assert real['ready'] and real['width']==1432 and real['height']==1228 and real['live'].startswith('LIVE'),real
   screenshot=await call('Page.captureScreenshot',{'format':'png','captureBeyondViewport':True})
   (args.output_dir / 'desktop.png').write_bytes(base64.b64decode(screenshot['data']))
   await js("events.close();document.getElementById('clear').click();handle({event:'asr.partial',text:'测试中的增量识别'});handle({event:'asr.final',epoch:99,session_id:'synthetic',stream_id:'test',text:'浏览器测试：<script>不得执行</script>',final_reason:'text_idle_timeout',elapsed_ms:500});handle({event:'asr.final',epoch:99,session_id:'synthetic',stream_id:'test',text:'重复结果',final_reason:'text_idle_timeout',elapsed_ms:510});")
   results=await js("({count:document.querySelectorAll('.message').length,text:document.querySelector('.bubble').textContent,script:document.querySelector('#messages script')!==null,partial:document.getElementById('partial').textContent})")
   assert results['count']==1 and '<script>' in results['text'] and not results['script'] and results['partial']=='—',results
-  overlay=await js("handle({event:'faces.frame',epoch:state.imageEpoch,server_ms:state.imageServerMs,image_width:canvas.width,image_height:canvas.height,faces:[{track_id:777,box:[100,100,200,200],offset_px:[0,0]}]});draw();({pixel:Array.from(ctx.getImageData(100,150,1,1).data),count:document.getElementById('face-count').textContent})")
-  assert overlay['pixel'][:3]==[120,242,186] and '1' in overlay['count'],overlay
+  overlay=await js("handle({event:'faces.frame',epoch:state.imageEpoch,server_ms:state.imageServerMs,image_width:camera.naturalWidth,image_height:camera.naturalHeight,faces:[{track_id:777,box:[100,100,200,200],offset_px:[0,0]}]});draw();({x:document.querySelector('#face-overlay rect').getAttribute('x'),width:document.querySelector('#face-overlay rect').getAttribute('width'),count:document.getElementById('face-count').textContent})")
+  assert overlay['x']=='100' and overlay['width']=='200' and '1' in overlay['count'],overlay
   stale=await js("state.facesAt=performance.now()-600;draw();document.getElementById('face-count').textContent")
   assert '过期' in stale,stale
-  await js("window.nativeFetch=window.fetch;window.commands=[];window.fetch=async (url,options)=>{if(options?.method==='POST'){window.commands.push(JSON.parse(options.body));return new Response('{\"accepted\":true}',{status:202,headers:{'Content-Type':'application/json'}});}return window.nativeFetch(url,options);};document.getElementById('tts-text').value='浏览器模拟命令，不向真实板子发送';document.getElementById('speak-form').requestSubmit();")
+  await js("window.nativeFetch=window.fetch;window.commands=[];window.fetch=async (url,options)=>{if(options?.method==='POST'){window.commands.push(JSON.parse(options.body));return new Response('{\"accepted\":true}',{status:202,headers:{'Content-Type':'application/json'}});}return window.nativeFetch(url,options);};document.getElementById('tts-text').value='浏览器模拟命令，不向真实板子发送';document.getElementById('tts-text').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));")
   await asyncio.sleep(.1)
+  assert await js("document.getElementById('tts-text').value===''")
   await js("document.getElementById('stop').click()")
   commands=await js('window.commands.map(c=>c.action)');assert commands==['speak','stop'],commands
   await js("handle({event:'web.disconnected'})")
@@ -61,4 +68,7 @@ async def main():
   shot=await call('Page.captureScreenshot',{'format':'png','captureBeyondViewport':True});(args.output_dir / 'mobile.png').write_bytes(base64.b64decode(shot['data']))
   assert not errors,errors
   print(json.dumps({'real_board':real,'synthetic_browser_checks':results,'synthetic_face_overlay':overlay,'stale_overlay_cleared':True,'mocked_commands':commands,'disconnect_clears_ui':disconnected,'mobile':mobile,'javascript_exceptions':len(errors)},ensure_ascii=False))
+ async with websockets.connect(browser_url,proxy=None) as browser:
+  await browser.send(json.dumps({'id':2,'method':'Target.closeTarget','params':{'targetId':target}}))
+  await browser.recv()
 asyncio.run(main())

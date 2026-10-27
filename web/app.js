@@ -1,13 +1,19 @@
 'use strict';
 const $ = id => document.getElementById(id);
-const state = {control:false, web:false, faces:null, facesAt:0, bitmap:null, imageAt:0,
+const state = {control:false, web:false, faces:null, facesAt:0, imageUrl:null, imageAt:0,
   imageEpoch:null, imageServerMs:0, imageSeq:0, messageKeys:new Set(), pending:new Map()};
-const canvas=$('camera'), ctx=canvas.getContext('2d');
+const camera=$('camera'), overlay=$('face-overlay');
+let frameController=null, lastEventAt=performance.now(), overlayKey='';
 const phaseNames={submitted:'已提交 · 等待反馈',stop_submitted:'停止指令已提交',synthesis_started:'合成开始',synthesis_ended:'合成结束 · 播放待确认'};
 function chip(id,text,good){$(id).textContent=text;$(id).className='chip '+(good?'good':'');}
 function controls(){ $('speak').disabled=$('stop').disabled=!(state.web&&state.control); }
 function setWeb(connected){state.web=connected;$('web-state').textContent=connected?'面板已连接':'面板连接中断';$('web-state').className='status '+(connected?'good':'bad');controls();}
-function clearCamera(){if(state.bitmap)state.bitmap.close();state.bitmap=null;state.faces=null;ctx.clearRect(0,0,canvas.width,canvas.height);$('camera-empty').hidden=false;$('frame-state').textContent='暂无新图像';$('face-count').textContent='等待新的人脸数据';}
+function clearCamera(){
+  if(state.imageUrl)URL.revokeObjectURL(state.imageUrl);
+  state.imageUrl=null;state.imageSeq=0;state.faces=null;overlayKey='';
+  camera.removeAttribute('src');camera.hidden=true;overlay.replaceChildren();
+  $('camera-empty').hidden=false;$('frame-state').textContent='暂无新图像';$('face-count').textContent='等待新的人脸数据';
+}
 function timeLabel(event){return typeof event.elapsed_ms==='number'?(event.elapsed_ms/1000).toFixed(3)+'s':new Date().toLocaleTimeString('zh-CN',{hour12:false});}
 function message(text,label,badge,key,manual=false,event={}){
   if(state.messageKeys.has(key))return;
@@ -59,15 +65,28 @@ function handle(e){
   if(e.event==='web.marker')timeline(e,`现场标记 · ${e.text}`);
   if(e.event==='protocol.payload_error')timeline(e,'板端数据解析错误');
 }
-const events=new EventSource('/events');
-events.onmessage=event=>{try{handle(JSON.parse(event.data));}catch(error){console.error('Invalid panel event',error);}};
-events.onerror=()=>{setWeb(false);clearCamera();};
+let events;
+function connectEvents(){
+  events?.close();
+  events=new EventSource('/events');lastEventAt=performance.now();
+  events.onmessage=event=>{
+    lastEventAt=performance.now();
+    try{handle(JSON.parse(event.data));}catch(error){console.error('Invalid panel event',error);}
+  };
+  events.onerror=()=>{setWeb(false);clearCamera();};
+}
+connectEvents();
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){events?.close();frameController?.abort();}
+  else connectEvents();
+});
+window.addEventListener('pagehide',()=>{events?.close();frameController?.abort();});
 async function command(action,text=''){
   const request_id=crypto.randomUUID();
   if(state.pending.size>=32){$('command-feedback').textContent='待处理命令过多，请等待';return false;}
-  if(action!=='marker')state.pending.set(request_id,{action,text});
+  if(action!=='marker')state.pending.set(request_id,{action,text,deadline:performance.now()+10000});
   try{
-    const response=await fetch('/api/command',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,text,request_id})});
+    const response=await fetch('/api/command',{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(4000),body:JSON.stringify({action,text,request_id})});
     const result=await response.json();if(!response.ok)throw new Error(result.error||'请求失败');
     if(action==='marker')$('command-feedback').textContent='已记录现场标记';
     return true;
@@ -89,36 +108,80 @@ $('tts-text').addEventListener('keydown',event=>{
 $('stop').onclick=()=>command('stop');
 document.querySelectorAll('[data-marker]').forEach(button=>button.onclick=()=>command('marker',button.dataset.marker));
 $('clear').onclick=()=>{document.querySelectorAll('.message').forEach(el=>el.remove());state.messageKeys.clear();$('conversation-empty').hidden=false;};
+function svgElement(name,attrs,text){
+  const element=document.createElementNS('http://www.w3.org/2000/svg',name);
+  for(const [key,value] of Object.entries(attrs))element.setAttribute(key,value);
+  if(text!==undefined)element.textContent=text;
+  return element;
+}
 function draw(){
-  if(!state.bitmap)return;
-  if(performance.now()-state.imageAt>1500){clearCamera();$('frame-state').textContent='图像已过期';return;}
-  ctx.drawImage(state.bitmap,0,0,canvas.width,canvas.height);
+  if(!state.imageUrl)return;
+  if(performance.now()-state.imageAt>1500){clearCamera();$('frame-state').textContent='图像已过期 · 正在重连';return;}
   const e=state.faces;
   const fresh=e&&e.epoch===state.imageEpoch&&performance.now()-state.facesAt<500&&Math.abs(e.server_ms-state.imageServerMs)<350;
   const faces=fresh?e.faces:[];
   $('face-count').textContent=fresh?`检测到 ${faces.length} 张人脸`:'人脸检测已过期 / 等待新数据';
   if(fresh&&faces.length){const face=faces[0];$('face-info').textContent=`ID ${face.track_id} · 偏差 ${face.offset_px.map(v=>Math.round(v)).join(', ')} px`;}else $('face-info').textContent='坐标：右 / 下为正';
+  const key=fresh?`${e.epoch}/${e.frame_index}/${e.server_ms}`:'stale';
+  if(key===overlayKey)return;
+  overlayKey=key;overlay.replaceChildren();
+  if(!fresh)return;
+  overlay.setAttribute('viewBox',`0 0 ${e.image_width} ${e.image_height}`);
   for(const face of faces){
-    const [x,y,w,h]=face.box, sx=canvas.width/e.image_width,sy=canvas.height/e.image_height;
-    ctx.strokeStyle='#78f2ba';ctx.lineWidth=Math.max(2,canvas.width/450);ctx.strokeRect(x*sx,y*sy,w*sx,h*sy);
-    ctx.font=`${Math.max(16,canvas.width/65)}px sans-serif`;const label=` ID ${face.track_id} `;const tw=ctx.measureText(label).width;
-    ctx.fillStyle='#78f2ba';ctx.fillRect(x*sx,Math.max(0,y*sy-28),tw,28);ctx.fillStyle='#153e2d';ctx.fillText(label,x*sx,Math.max(20,y*sy-7));
+    const [x,y,w,h]=face.box;
+    overlay.append(svgElement('rect',{x,y,width:w,height:h,fill:'none',stroke:'#78f2ba','stroke-width':3}));
+    overlay.append(svgElement('text',{x:x+4,y:Math.max(22,y-8),fill:'#78f2ba','font-size':22,'font-family':'sans-serif',stroke:'#153e2d','stroke-width':.6},`ID ${face.track_id}`));
   }
 }
-async function frames(){
-  try{
-    const response=await fetch('/frame.jpg',{cache:'no-store'});
-    if(response.ok){
-      const seq=Number(response.headers.get('X-Frame-Seq'));
-      if(seq!==state.imageSeq){
-        const bitmap=await createImageBitmap(await response.blob());
-        if(state.bitmap)state.bitmap.close();state.bitmap=bitmap;state.imageSeq=seq;
-        state.imageEpoch=Number(response.headers.get('X-Frame-Epoch'));state.imageServerMs=Number(response.headers.get('X-Received-Ms'));state.imageAt=performance.now();
-        canvas.width=bitmap.width;canvas.height=bitmap.height;$('camera-empty').hidden=true;
-        $('frame-meta').textContent=`${bitmap.width} × ${bitmap.height}`;$('frame-state').textContent=`LIVE · ${seq}`;
-      }
-    }
-  }catch(error){/* A stale frame is cleared by the age check below. */}
-  draw();setTimeout(frames,100);
+function loadImage(url,signal){
+  return new Promise((resolve,reject)=>{
+    const finish=error=>{
+      camera.removeEventListener('load',loaded);camera.removeEventListener('error',failed);signal.removeEventListener('abort',aborted);
+      error?reject(error):resolve();
+    };
+    const loaded=()=>finish();
+    const failed=()=>finish(new Error('Invalid camera image'));
+    const aborted=()=>finish(new DOMException('Image request timed out','AbortError'));
+    if(signal.aborted){aborted();return;}
+    camera.addEventListener('load',loaded,{once:true});camera.addEventListener('error',failed,{once:true});signal.addEventListener('abort',aborted,{once:true});
+    camera.src=url;
+  });
 }
+async function frames(){
+  let nextUrl=null,timeout;
+  try{
+    if(document.hidden)return;
+    frameController=new AbortController();
+    timeout=setTimeout(()=>frameController?.abort(),1800);
+    const response=await fetch('/frame.jpg',{cache:'no-store',signal:frameController.signal});
+    const seq=Number(response.headers.get('X-Frame-Seq'));
+    if(!response.ok||seq===state.imageSeq){await response.body?.cancel();return;}
+    const blob=await response.blob();
+    nextUrl=URL.createObjectURL(blob);
+    await loadImage(nextUrl,frameController.signal);
+    const previous=state.imageUrl;
+    state.imageUrl=nextUrl;nextUrl=null;
+    if(previous)URL.revokeObjectURL(previous);
+    state.imageSeq=seq;state.imageEpoch=Number(response.headers.get('X-Frame-Epoch'));
+    state.imageServerMs=Number(response.headers.get('X-Received-Ms'));state.imageAt=performance.now();
+    camera.hidden=false;$('camera-empty').hidden=true;
+    $('frame-meta').textContent=`${camera.naturalWidth} × ${camera.naturalHeight}`;$('frame-state').textContent=`LIVE · ${seq}`;
+  }catch(error){
+    if(state.imageUrl)camera.src=state.imageUrl;
+  }finally{
+    clearTimeout(timeout);frameController=null;
+    if(nextUrl)URL.revokeObjectURL(nextUrl);
+    try{draw();}catch(error){clearCamera();}
+    setTimeout(frames,document.hidden?500:150);
+  }
+}
+// Freshness checks must run even when a network request or image decode is pending.
+setInterval(()=>{
+  if(document.hidden)return;
+  try{draw();}catch(error){clearCamera();}
+  if(performance.now()-lastEventAt>6500){setWeb(false);connectEvents();}
+  for(const [id,pending] of state.pending){
+    if(pending.deadline<performance.now()){state.pending.delete(id);$('command-feedback').textContent='命令反馈超时，请查看事件时间线';}
+  }
+},250);
 frames();
