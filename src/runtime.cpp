@@ -3,6 +3,7 @@
 #include "micoultra/io_context_runner.hpp"
 #include "micoultra/aiui_event_dispatcher.hpp"
 #include "aiui_event_logger.hpp"
+#include "web/stdio_bridge.hpp"
 
 #include <chrono>
 #include <csignal>
@@ -57,12 +58,26 @@ int run(const Options& options) {
             else if (options.stop_tts) client->StopSpeech();
         });
     });
+    std::unique_ptr<detail::StdioBridge> web_bridge;
+    if (options.web_stdio) {
+        web_bridge = std::make_unique<detail::StdioBridge>(io, [&](const nlohmann::json& command) {
+            if (stopping || !client || !control_ready) throw std::runtime_error("board unavailable");
+            const auto action = command.at("action").get<std::string>();
+            std::uint16_t id;
+            if (action == "speak") id = client->Speak(command.at("text").get<std::string>());
+            else if (action == "stop") id = client->StopSpeech();
+            else throw std::invalid_argument("unknown web command");
+            return nlohmann::json{{"command_id", id}};
+        });
+        web_bridge->Start(dispatcher);
+    }
     auto event_handler = [&](const AiuiEvent& event) { dispatcher.Dispatch(event); };
     if (!options.offline) client = std::make_unique<AiuiClient>(io, config, event_handler);
     auto stop = [&](const char* reason, int signal) {
         if (stopping) return;
         stopping = true;
         log("runtime.stopping", {{"reason", reason}, {"signal", signal}});
+        if (web_bridge) web_bridge->Stop();
         signals.cancel();
         timer.cancel();
         metrics_timer.cancel();

@@ -119,6 +119,7 @@ Options parse_options(const std::vector<std::string>& arguments) {
     std::vector<std::pair<std::string, std::string>> overrides;
     for (std::size_t i = 0; i < arguments.size(); ++i) {
         const auto& key = arguments[i];
+        if (key == "--web-stdio") { result.web_stdio = true; continue; }
         if (key == "--offline") { result.offline = true; continue; }
         if (key == "--stop-tts") { result.stop_tts = true; continue; }
         if (key == "--listen") continue;
@@ -166,6 +167,10 @@ Options parse_options(const std::vector<std::string>& arguments) {
         throw std::invalid_argument("--tts requires 1..16000 bytes");
     if ((result.tts && result.stop_tts) || (result.offline && (result.tts || result.stop_tts)))
         throw std::invalid_argument("incompatible command options");
+    if (result.web_stdio) {
+        if (!result.config.faces_enabled) throw std::invalid_argument("web requires face channel");
+        result.config.receive_images = true;
+    }
     validate(result.config);
     return result;
 }
@@ -181,6 +186,7 @@ std::string usage() {
     return R"(MICOUltraAgent 0.2.0 - AIUI voice and face client
 Usage: micoultra-agent [options]
   --help, -h                 Show help
+  --web-stdio                Enable framed local web IPC and JPEG delivery
   --listen                   Listen to voice and enabled face events (default)
   --offline                  Run without opening board connections
   --tts TEXT                 Submit text once after the first handshake

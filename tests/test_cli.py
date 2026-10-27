@@ -36,6 +36,12 @@ class CliTests(unittest.TestCase):
                 self.assertEqual(data['timeouts']['ack_ms'], 300)
                 self.assertEqual(data['logging']['level'], 'debug')
 
+    def test_web_stdio_enables_images(self):
+        """Enable local JPEG delivery only for the explicit web bridge mode."""
+        result = self.invoke('--web-stdio', '--check-config')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(json.loads(result.stdout)['video']['receive_images'])
+
     def test_invalid_cli(self):
         """Check invalid options return exit code 2."""
         for args in [('--port', '65536'), ('--port', '-1'), ('--port', '2x'),
@@ -43,7 +49,7 @@ class CliTests(unittest.TestCase):
                      ('--ack-timeout-ms', '0'), ('--log-level', 'bogus'),
                      ('--images', 'yes'), ('--video-port', '0'),
                      ('--faces', 'off', '--images', 'on'), ('--offline', '--tts', 'test'),
-                     ('--tts', 'test', '--stop-tts'),
+                     ('--tts', 'test', '--stop-tts'), ('--web-stdio', '--faces', 'off'),
                      ('--run-for-ms', '0'), ('--port',), ('--unknown',)]:
             with self.subTest(args=args):
                 result = self.invoke(*args, '--check-config')

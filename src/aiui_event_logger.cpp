@@ -4,9 +4,9 @@
 
 namespace flexiv::micoultra::detail {
 
-AiuiEventLogger::AiuiEventLogger(Sink sink, Now now)
+AiuiEventLogger::AiuiEventLogger(Sink sink, Now now, bool limit_output)
     : sink_(std::move(sink)), now_(std::move(now)),
-      last_faces_(now_() - std::chrono::seconds(1)), last_image_(last_faces_) {}
+      last_faces_(now_() - std::chrono::seconds(1)), last_image_(last_faces_), limit_output_(limit_output) {}
 
 void AiuiEventLogger::SubscribeTo(AiuiEventDispatcher& dispatcher) {
     dispatcher.Subscribe<ConnectionEvent>([this](const ConnectionEvent& event) { Log(event); });
@@ -33,7 +33,7 @@ void AiuiEventLogger::Log(const AsrResult& value) {
 void AiuiEventLogger::Log(const FaceFrame& value) {
     const auto now = now_();
     // Business callbacks see every frame; only CLI face logs are rate-limited.
-    if (now - last_faces_ < std::chrono::milliseconds(200) && value.faces.empty() == last_faces_empty_) return;
+    if (limit_output_ && now - last_faces_ < std::chrono::milliseconds(200) && value.faces.empty() == last_faces_empty_) return;
     last_faces_ = now;
     last_faces_empty_ = value.faces.empty();
     nlohmann::json faces = nlohmann::json::array();
@@ -50,7 +50,7 @@ void AiuiEventLogger::Log(const FaceFrame& value) {
 
 void AiuiEventLogger::Log(const ImageFrame& value) {
     const auto now = now_();
-    if (now - last_image_ < std::chrono::seconds(1)) return;
+    if (limit_output_ && now - last_image_ < std::chrono::seconds(1)) return;
     last_image_ = now;
     sink_("image.frame", {{"epoch", value.epoch}, {"bytes", value.bytes.size()},
         {"width", value.width}, {"height", value.height}, {"format", value.format}});

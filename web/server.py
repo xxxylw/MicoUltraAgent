@@ -1,0 +1,282 @@
+#!/usr/bin/env python3
+"""Local stage-three panel; one C++ subprocess owns all board connections."""
+import argparse
+import collections
+import json
+import os
+from pathlib import Path
+import signal
+import struct
+import subprocess
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
+
+ROOT = Path(__file__).resolve().parent
+REPO = ROOT.parent
+
+
+class Bridge:
+    def __init__(self, command, log_path):
+        """Keep bounded history and only the latest camera frame."""
+        self.condition = threading.Condition()
+        self.command_lock = threading.Lock()
+        self.events = collections.deque(maxlen=512)
+        self.history = collections.deque(maxlen=100)
+        self.connections = {}
+        self.latest_faces = None
+        self.latest_asr = None
+        self.frame = None
+        self.sequence = 0
+        self.frame_sequence = 0
+        self.alive = False
+        self.event_log = open(str(log_path).replace('.jsonl', '-events.jsonl'), 'a', buffering=1)
+        self.log = open(log_path, 'ab', buffering=0)
+        try:
+            self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                            stderr=self.log, bufsize=0)
+        except Exception:
+            self.log.close()
+            self.event_log.close()
+            raise
+        self.alive = True
+        self.reader = threading.Thread(target=self.read, daemon=True)
+        self.reader.start()
+
+    def publish(self, event):
+        """Assign a local timestamp and wake independent browser subscribers."""
+        with self.condition:
+            event['server_ms'] = int(time.monotonic() * 1000)
+            self.sequence += 1
+            self.events.append((self.sequence, event))
+            self.event_log.write(json.dumps(event, ensure_ascii=False) + '\n')
+            name = event['event']
+            if name == 'board.connection':
+                self.connections[event['channel']] = event
+                if event['channel'] == 'faces' and not event['ready']:
+                    self.frame = None
+                    self.latest_faces = None
+                if event['channel'] == 'control' and not event['ready']:
+                    self.latest_asr = None
+            elif name == 'faces.frame':
+                self.latest_faces = event
+            elif name.startswith('asr.'):
+                self.latest_asr = event if name == 'asr.partial' else None
+                if name == 'asr.final':
+                    self.history.append(event)
+            elif name in ('web.command', 'tts.event', 'command.ack', 'web.marker'):
+                self.history.append(event)
+            self.condition.notify_all()
+
+    def snapshot(self):
+        """Return current state, without replaying commands or stale animation."""
+        with self.condition:
+            return {'event': 'web.snapshot', 'sequence': self.sequence, 'alive': self.alive,
+                    'connections': self.connections.copy(), 'faces': self.latest_faces,
+                    'partial': self.latest_asr, 'history': list(self.history)}
+
+    def read_exact(self, length):
+        """Read one bounded packet field from the child stdout pipe."""
+        data = bytearray()
+        while len(data) < length:
+            chunk = self.process.stdout.read(length - len(data))
+            if not chunk:
+                raise EOFError()
+            data.extend(chunk)
+        return bytes(data)
+
+    def read(self):
+        """Consume framed JSON/JPEG continuously, independently of browser speed."""
+        try:
+            while True:
+                meta_size, image_size = struct.unpack('!II', self.read_exact(8))
+                if meta_size > 1024 * 1024 or image_size > 8 * 1024 * 1024:
+                    raise ValueError('IPC packet exceeds limit')
+                event = json.loads(self.read_exact(meta_size))
+                image = self.read_exact(image_size)
+                if image:
+                    with self.condition:
+                        self.frame_sequence += 1
+                        self.frame = (image, self.frame_sequence, event['epoch'],
+                                      int(time.monotonic() * 1000))
+                    continue
+                self.publish(event)
+        except (EOFError, OSError, ValueError):
+            with self.condition:
+                self.alive = False
+                self.frame = None
+                self.latest_faces = None
+                self.connections.clear()
+            self.publish({'event': 'web.disconnected'})
+
+    def command(self, value):
+        """Validate and submit once; a disconnected child never queues commands."""
+        action = value.get('action')
+        if action not in ('speak', 'stop', 'marker'):
+            raise ValueError('Unsupported action')
+        text = value.get('text', '')
+        if not isinstance(text, str) or len(text.encode()) > 16000:
+            raise ValueError('Text must be at most 16000 UTF-8 bytes')
+        if action == 'marker':
+            if not text.strip() or len(text) > 200:
+                raise ValueError('Marker must contain 1..200 characters')
+            self.publish({'event': 'web.marker', 'text': text})
+            return
+        if action == 'speak' and not text.strip():
+            raise ValueError('Enter text to speak')
+        with self.command_lock:
+            with self.condition:
+                ready = self.connections.get('control', {}).get('ready', False)
+            if not self.alive or self.process.poll() is not None or not ready:
+                raise ValueError('Board is not connected')
+            self.process.stdin.write((json.dumps(value, ensure_ascii=False) + '\n').encode())
+            self.process.stdin.flush()
+
+    def close(self):
+        """Stop the sole board client and wait for normal C++ shutdown."""
+        if self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
+        self.reader.join(timeout=2)
+        for pipe in (self.process.stdin, self.process.stdout):
+            pipe.close()
+        self.log.close()
+        self.event_log.close()
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'
+
+    def log_message(self, *args):
+        """Avoid recording recognized text or repeated image requests in access logs."""
+
+    def reply(self, status, body, content_type='application/json', headers=None):
+        """Send a finite uncached response."""
+        self.send_response(status)
+        self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        for key, value in (headers or {}).items():
+            self.send_header(key, str(value))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        """Serve fixed assets, current JPEG, health and event stream."""
+        path = urlsplit(self.path).path
+        if path in ('/', '/app.js', '/style.css'):
+            name, content_type = {'/': ('index.html', 'text/html; charset=utf-8'),
+                                  '/app.js': ('app.js', 'text/javascript; charset=utf-8'),
+                                  '/style.css': ('style.css', 'text/css; charset=utf-8')}[path]
+            return self.reply(200, (ROOT / name).read_bytes(), content_type)
+        if path == '/api/state':
+            return self.reply(200, json.dumps(self.server.bridge.snapshot()).encode())
+        if path == '/frame.jpg':
+            with self.server.bridge.condition:
+                frame = self.server.bridge.frame
+            if not frame or int(time.monotonic() * 1000) - frame[3] > 1500:
+                return self.reply(503, b'{"error":"No fresh image"}')
+            image, sequence, epoch, received = frame
+            return self.reply(200, image, 'image/jpeg', {'X-Frame-Seq': sequence,
+                              'X-Frame-Epoch': epoch, 'X-Received-Ms': received})
+        if path == '/events':
+            return self.events()
+        self.reply(404, b'{}')
+
+    def events(self):
+        """Stream bounded state updates; a slow browser resynchronizes via snapshot."""
+        bridge = self.server.bridge
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/event-stream')
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Connection', 'close')
+        self.end_headers()
+        self.connection.settimeout(10)
+        self.close_connection = True
+        snapshot = bridge.snapshot()
+        cursor = snapshot['sequence']
+        try:
+            self.wfile.write(('data: ' + json.dumps(snapshot) + '\n\n').encode())
+            self.wfile.flush()
+            while not self.server.stopping:
+                with bridge.condition:
+                    if bridge.sequence == cursor:
+                        bridge.condition.wait(timeout=2)
+                    if bridge.events and cursor < bridge.events[0][0] - 1:
+                        snapshot = bridge.snapshot()
+                        pending = [(snapshot['sequence'], snapshot)]
+                    else:
+                        pending = [(seq, event) for seq, event in bridge.events if seq > cursor]
+                for cursor, event in pending:
+                    self.wfile.write(('data: ' + json.dumps(event, ensure_ascii=False) + '\n\n').encode())
+                self.wfile.write(b': heartbeat\n\n')
+                self.wfile.flush()
+        except (OSError, TimeoutError):
+            pass
+
+    def do_POST(self):
+        """Accept local same-origin manual test commands only."""
+        if self.path != '/api/command':
+            return self.reply(404, b'{}')
+        origin = self.headers.get('Origin')
+        if origin and origin != 'http://' + self.headers.get('Host', ''):
+            return self.reply(403, b'{"error":"Origin rejected"}')
+        try:
+            length = int(self.headers.get('Content-Length', '0'))
+            if not 0 < length <= 32768 or 'application/json' not in self.headers.get('Content-Type', ''):
+                raise ValueError('Expected a bounded JSON request')
+            self.connection.settimeout(3)
+            value = json.loads(self.rfile.read(length))
+            if not isinstance(value, dict):
+                raise ValueError('Expected an object')
+            self.server.bridge.command(value)
+        except (ValueError, OSError) as error:
+            return self.reply(400, json.dumps({'error': str(error)}).encode())
+        self.reply(202, b'{"accepted":true}')
+
+
+def main():
+    """Bind loopback before starting one C++ child; never auto-replay a command."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--port', type=int, default=8765)
+    parser.add_argument('--host', default='10.42.0.50', help='Board IP')
+    parser.add_argument('--board-port', type=int, default=19199)
+    parser.add_argument('--video-port', type=int, default=9090)
+    parser.add_argument('--executable', type=Path, default=REPO / 'build-gcc12/micoultra-agent')
+    parser.add_argument('--offline', action='store_true')
+    args = parser.parse_args()
+    server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
+    server.daemon_threads = True
+    server.stopping = False
+    log_path = REPO / 'logs' / ('stage3-web-' + time.strftime('%Y%m%d-%H%M%S') + '.jsonl')
+    log_path.parent.mkdir(exist_ok=True)
+    command = [str(args.executable.resolve()), '--web-stdio', '--host', args.host,
+               '--port', str(args.board_port), '--video-port', str(args.video_port)]
+    if args.offline:
+        command.append('--offline')
+    bridge = Bridge(command, log_path)
+    server.bridge = bridge
+    def stop(*_):
+        raise KeyboardInterrupt()
+    signal.signal(signal.SIGTERM, stop)
+    print(f'Panel: http://127.0.0.1:{server.server_port}\nLogs: {log_path}', flush=True)
+    try:
+        server.serve_forever(poll_interval=.2)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.stopping = True
+        bridge.close()
+        with bridge.condition:
+            bridge.condition.notify_all()
+        server.server_close()
+
+
+if __name__ == '__main__':
+    main()

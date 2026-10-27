@@ -26,6 +26,7 @@ struct Options {
     bool check_config = false;
     bool offline = false;
     bool stop_tts = false;
+    bool web_stdio = false;
     std::optional<std::string> tts;
     std::optional<int> run_for_ms;
 };

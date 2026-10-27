@@ -15,7 +15,7 @@ class AiuiEventLogger {
     using Sink = std::function<void(const char*, nlohmann::json)>;
     using Now = std::function<Clock::time_point()>;
     /// Borrow a short synchronous sink; the optional clock supports deterministic replay.
-    explicit AiuiEventLogger(Sink sink, Now now = [] { return Clock::now(); });
+    explicit AiuiEventLogger(Sink sink, Now now = [] { return Clock::now(); }, bool limit_output = true);
     /// Register once before dispatch starts; this logger must outlive all dispatches.
     void SubscribeTo(AiuiEventDispatcher& dispatcher);
 
@@ -32,6 +32,7 @@ class AiuiEventLogger {
     Now now_;
     Clock::time_point last_faces_, last_image_;
     bool last_faces_empty_ = true;
+    bool limit_output_;
 };
 
 }  // namespace flexiv::micoultra::detail

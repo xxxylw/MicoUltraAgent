@@ -17,7 +17,7 @@ find_package(ZLIB 1.2.11 REQUIRED)
 find_package(Threads REQUIRED)
 
 add_library(micoultra_core src/config.cpp src/io_context_runner.cpp src/runtime.cpp
-  src/aiui_client.cpp src/aiui_event_logger.cpp src/aiui/channel.cpp src/aiui/protocol.cpp)
+  src/aiui_client.cpp src/aiui_event_logger.cpp src/web/stdio_bridge.cpp src/aiui/channel.cpp src/aiui/protocol.cpp)
 target_include_directories(micoultra_core PUBLIC include PRIVATE src)
 target_link_libraries(micoultra_core PUBLIC Boost::headers nlohmann_json::nlohmann_json
   spdlog::spdlog_header_only fmt::fmt-header-only Threads::Threads PRIVATE ZLIB::ZLIB)
@@ -51,6 +51,8 @@ if(BUILD_TESTING)
   add_test(NAME cli_contract COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cli.py" "$<TARGET_FILE:micoultra-agent>")
   set_tests_properties(cli_contract PROPERTIES TIMEOUT 20)
+  add_test(NAME web_panel COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/web/test_server.py" "$<TARGET_FILE:micoultra-agent>")
+  set_tests_properties(web_panel PROPERTIES TIMEOUT 30 LABELS "loopback")
   add_test(NAME aiui_integration COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_aiui_integration.py" "$<TARGET_FILE:micoultra-agent>")
   set_tests_properties(aiui_integration PROPERTIES TIMEOUT 40 LABELS "loopback")

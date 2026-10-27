@@ -29,6 +29,14 @@ ctest --test-dir build --output-on-failure
 
 最后一条持续运行，按 Ctrl+C 或发送 SIGTERM 退出。配置优先级为默认值、显式 JSON 文件、命令行覆盖。日志以 JSON Lines 输出到 stderr。host 当前接受 IPv4/IPv6 地址，不接受域名。不带 --offline 时默认连接板端，接收 ASR 与人脸数据；--images off 默认只交付人脸元数据，混合通道中的图像仍读取并 ACK 后丢弃。
 
+## 阶段三网页联调
+
+```bash
+python3 web/server.py
+```
+
+打开 http://127.0.0.1:8765/，显示真实摄像头、人脸框和 ASR Partial/Final，可手动播报与停止。启动前关闭其他板端客户端。默认使用本次已构建的 build-gcc12/micoultra-agent；详见 [web/README](web/README.md)。基础画面、识别及出声已实机确认；阶段三其他能力仍在验证，见 [阶段三记录](docs/stage3-validation.md)。
+
 ## 文档入口
 
 - [开发实施指南](docs/development-guide.md)：实施顺序、阶段状态与验收条件。
