@@ -64,15 +64,28 @@ events.onmessage=event=>{try{handle(JSON.parse(event.data));}catch(error){consol
 events.onerror=()=>{setWeb(false);clearCamera();};
 async function command(action,text=''){
   const request_id=crypto.randomUUID();
-  if(state.pending.size>=32){$('command-feedback').textContent='待处理命令过多，请等待';return;}
+  if(state.pending.size>=32){$('command-feedback').textContent='待处理命令过多，请等待';return false;}
   if(action!=='marker')state.pending.set(request_id,{action,text});
   try{
     const response=await fetch('/api/command',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,text,request_id})});
     const result=await response.json();if(!response.ok)throw new Error(result.error||'请求失败');
     if(action==='marker')$('command-feedback').textContent='已记录现场标记';
-  }catch(error){state.pending.delete(request_id);$('command-feedback').textContent=error.message;}
+    return true;
+  }catch(error){state.pending.delete(request_id);$('command-feedback').textContent=error.message;return false;}
 }
-$('speak-form').addEventListener('submit',event=>{event.preventDefault();const text=$('tts-text').value.trim();if(text)command('speak',text);});
+$('speak-form').addEventListener('submit',async event=>{
+  event.preventDefault();
+  const input=$('tts-text'), original=input.value, text=original.trim();
+  if(!text||$('speak').disabled)return;
+  input.value='';
+  const sent=await command('speak',text);
+  if(!sent&&!input.value)input.value=original;
+});
+$('tts-text').addEventListener('keydown',event=>{
+  if(event.key!=='Enter'||event.shiftKey||event.isComposing||event.keyCode===229)return;
+  event.preventDefault();
+  if(!$('speak').disabled)$('speak-form').requestSubmit();
+});
 $('stop').onclick=()=>command('stop');
 document.querySelectorAll('[data-marker]').forEach(button=>button.onclick=()=>command('marker',button.dataset.marker));
 $('clear').onclick=()=>{document.querySelectorAll('.message').forEach(el=>el.remove());state.messageKeys.clear();$('conversation-empty').hidden=false;};
