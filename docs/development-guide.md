@@ -210,3 +210,7 @@ web_storage 与 web_panel 测试通过，覆盖按字节/条数淘汰、文件�
 网页后端检查 /api/state 约 25ms、JPEG 约 3ms，队列无积压；旧隔离页面出现调试请求超时。另以 web/test_stream_recovery.py 挂起一次 JPEG，复现旧帧永久停留且仍显示 LIVE，确定刷新链路缺少超时与异常恢复。现改为原生图片/SVG、约 1.8 秒图像超时、finally 重试、独立过期检查、事件心跳及后台暂停。该复现是已确认的卡顿路径，不据此将所有整页无响应都归因为同一原因；长时间现场稳定性仍需观察。
 
 本次回归：web_storage/web_panel 通过；Chrome 真实画面、SVG 框坐标与过期清除、模拟 ASR/Enter/stop、移动布局通过，无 JavaScript 异常。同一个挂起 JPEG 复现由失败变为通过，恢复后 15 秒帧号增加 94，Object URL 峰值 2、结束 1，DOM 记录保持上限。已重启面板；用户需刷新静态页面加载新逻辑，不需重编译 C++。
+
+### 2026-10-27：播放器状态研究
+
+找到并核实原先未解析的 EVENT_TTS（eventType=15）播放器回调及官方数值。实机正常播报已收到 BEGIN=1/COMPLETED=5；播放中 stop 后收到 ACK，但随后 4 秒没有完成回调。已有基于事件跟踪播放状态的依据，当前程序仍仅通用日志，尚未交付 idle/playing 状态或短句队列。默认回答归属、停止/覆盖与迟到回调边界、连接 unknown 状态需随队列实现验证。详见 [播放器核查](aiui-playback-research.md)。

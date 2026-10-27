@@ -186,3 +186,7 @@ VAD 事件到达不是物理说话结束，ACK/合成开始不是起播；没有
 内部 StdioBridge 在显式 --web-stdio 模式下订阅 dispatcher，不增加独立板端客户端或顶层业务控制模块。事件字段沿用内部序列化逻辑，网页的人脸事件不受 CLI 日志限流影响；JPEG 以本地有界管道传到 Python，慢客户端只影响网页，不阻塞 I/O 线程。Python web/server.py 管理唯一 C++ 子进程、最新帧、有限历史和 HTTP/SSE；没有直接访问板端协议。
 
 命令只开放手动 speak/stop，经异步管道回到现有 I/O executor 执行，不重放断连命令。屏幕表情、目标选择、模型及播报队列仍按既定阶段推进，不由联调网页决定。网页是开发工具，与 RK Android ExpressionRenderer 分开。
+
+## 播放器反馈研究补充（2026-10-27）
+
+当前 socket 已返回 EVENT_TTS=15，官方常量与实机证实 BEGIN=1、COMPLETED=5 的正常播放路径。代码目前把它记成通用 Diagnostic，尚未维护播放器状态。stop 的本轮实测只有 ACK、4 秒内无完成，不能把停止或合成结束当作自然播放完成。后续 AgentRuntime 内的队列单飞调度可消费专门播放事件，初始化/重连为 unknown，并明确无请求 ID 回调的归属限制。证据见 [播放器反馈核查](aiui-playback-research.md)。
