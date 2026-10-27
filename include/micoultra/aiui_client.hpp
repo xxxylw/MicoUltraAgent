@@ -29,6 +29,7 @@ struct AsrResult {
     std::string stream_id;
     std::string text;
     bool final;
+    std::string final_reason;
 };
 
 struct FaceObservation {

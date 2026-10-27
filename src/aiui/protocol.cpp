@@ -137,7 +137,40 @@ void AsrAssembler::Reset() {
     tick_ = 0;
 }
 
-std::optional<AsrResult> AsrAssembler::Accept(std::uint64_t epoch, const nlohmann::json& result) {
+void AsrAssembler::Complete(const std::string& key) {
+    complete_.insert(key);
+    complete_order_.push_back(key);
+    if (complete_order_.size() > 128) {
+        complete_.erase(complete_order_.front());
+        complete_order_.pop_front();
+    }
+}
+
+std::optional<AsrAssembler::Clock::time_point> AsrAssembler::NextDeadline() const {
+    std::optional<Clock::time_point> next;
+    for (const auto& [key, session] : active_) {
+        (void)key;
+        if (!next || session.deadline < *next) next = session.deadline;
+    }
+    return next;
+}
+
+std::vector<AsrResult> AsrAssembler::Expire(Clock::time_point now) {
+    std::vector<AsrResult> results;
+    for (auto it = active_.begin(); it != active_.end();) {
+        if (it->second.deadline > now) { ++it; continue; }
+        auto result = it->second.latest;
+        result.final = true;
+        result.final_reason = "text_idle_timeout";
+        Complete(it->first);
+        it = active_.erase(it);
+        results.push_back(std::move(result));
+    }
+    return results;
+}
+
+std::optional<AsrResult> AsrAssembler::Accept(std::uint64_t epoch, const nlohmann::json& result,
+                                            Clock::time_point now) {
     const auto sid = result.at("sid").get<std::string>();
     const auto stream = result.value("stream_id", std::string{});
     if (sid.empty() || sid.size() > 256 || stream.size() > 256)
@@ -184,16 +217,15 @@ std::optional<AsrResult> AsrAssembler::Accept(std::uint64_t epoch, const nlohman
         active_.erase(key);
         throw std::runtime_error("ASR session exceeds limit");
     }
+    AsrResult output{epoch, sid, stream, std::move(combined), final, final ? "board_ls" : ""};
     if (final) {
         active_.erase(key);
-        complete_.insert(key);
-        complete_order_.push_back(key);
-        if (complete_order_.size() > 128) {
-            complete_.erase(complete_order_.front());
-            complete_order_.pop_front();
-        }
+        Complete(key);
+    } else {
+        session.deadline = now + std::chrono::milliseconds(500);
+        session.latest = output;
     }
-    return AsrResult{epoch, sid, stream, std::move(combined), final};
+    return output;
 }
 
 FaceFrame ParseFaces(std::uint64_t epoch, int width, int height, const nlohmann::json& data) {

@@ -55,8 +55,14 @@ class FrameDecoder {
 
 class AsrAssembler {
   public:
+    using Clock = std::chrono::steady_clock;
     /// Merge one iat result into a bounded session and emit Partial/Final once.
-    std::optional<AsrResult> Accept(std::uint64_t epoch, const nlohmann::json& result);
+    std::optional<AsrResult> Accept(std::uint64_t epoch, const nlohmann::json& result,
+                                    Clock::time_point now = Clock::now());
+    /// Finalize sessions with no accepted ASR update for 500 ms.
+    std::vector<AsrResult> Expire(Clock::time_point now);
+    /// Return the earliest pending text-inactivity deadline.
+    std::optional<Clock::time_point> NextDeadline() const;
     /// Discard all sessions on connection change.
     void Reset();
   private:
@@ -64,7 +70,11 @@ class AsrAssembler {
         std::map<int, std::string> parts;
         std::unordered_set<int> replaced;
         std::uint64_t touched = 0;
+        Clock::time_point deadline;
+        AsrResult latest;
     };
+    /// Remember completed sessions so late board results cannot emit again.
+    void Complete(const std::string& key);
     std::unordered_map<std::string, Session> active_;
     std::unordered_set<std::string> complete_;
     std::deque<std::string> complete_order_;

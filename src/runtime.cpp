@@ -54,8 +54,10 @@ int run(const Options& options) {
                     } catch (const std::exception&) { log("tts.submit_failed"); }
                 }
             } else if constexpr (std::is_same_v<T, AsrResult>) {
-                log(value.final ? "asr.final" : "asr.partial", {{"epoch", value.epoch},
-                    {"session_id", value.session_id}, {"stream_id", value.stream_id}, {"text", value.text}});
+                nlohmann::json fields{{"epoch", value.epoch}, {"session_id", value.session_id},
+                    {"stream_id", value.stream_id}, {"text", value.text}};
+                if (value.final) fields["final_reason"] = value.final_reason;
+                log(value.final ? "asr.final" : "asr.partial", std::move(fields));
             } else if constexpr (std::is_same_v<T, FaceFrame>) {
                 const auto now = std::chrono::steady_clock::now();
                 // Business callbacks see every frame; only CLI face logs are rate-limited.

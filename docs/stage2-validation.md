@@ -99,3 +99,21 @@ CTest 包含 4 项：协议/ASR/几何、线程生命周期、CLI 契约、模�
 现场日志在被 Git 忽略的 `logs/stage2-*.jsonl`，可能含用户识别文字。源码仅跟踪测试与汇总，不将现场日志提交到仓库。正式 C++ 原始帧录制/回放 CLI 尚未提供，当前保存的是类型化诊断事件。
 
 阶段二基础实机验收已通过。实机长时间断网并使 TCP 会话真正失效后的重新握手可在阶段三继续补测；说话人与人脸 ID 关联、AEC、连续 TTS 播放语义、表情和舵机跟随属于后续阶段。
+
+## 2026-10-27：识别结果空闲 500ms 结束
+
+按用户选择，同一会话连续 500ms 没有新的有效 ASR 更新，上位机将当前合并文字输出为 `asr.final`，无需继续等待板端 `ls:true`。计时使用 steady_clock，由共享 I/O 线程的异步定时器驱动；新片段或替换结果重新计时。板端 `ls:true` 若先到则立即结束。
+
+Final 日志增加 `final_reason`：`text_idle_timeout` 表示本地识别结果空闲超时，`board_ls` 表示板端结束。会话键仍为 epoch、sid 和 stream_id；两种结束共用完成缓存（最近 128 个会话），缓存中的迟到片段和板端 Final 均丢弃，不再次提交。断连和关闭清理计时与中间结果，不补发旧 Final。
+
+这是用户明确选择的文字结果空闲策略，不是音频静默检测。网络或识别服务超过 500ms 没返回结果也可能提前截断；同一会话结束后迟到的修正不会再改写已提交内容。未修改板端 VAD 配置，也未接入音频检测。空结果不会变成有效用户请求，后续 AgentRuntime 仍需过滤空文本。
+
+验证：离线时钟测试覆盖 499/500ms 边界、新片段续期、独立会话、板端先结束、迟到结果去重和重置；模拟 TCP 集成覆盖无板端 Final 时自动结束、续期、迟到片段/Final 丢弃和下一会话正常结束。真实板端体验和截断率仍待现场验证。
+
+本次构建环境中 GCC 11 与 GCC 12 均出现过编译器内部崩溃，最终独立 GCC 12 构建成功；`ctest --test-dir build-gcc12 --output-on-failure` 为 4/4 通过（含回环 TCP）。原 `build/` 程序未更新。本次实机验证请使用：
+
+```bash
+./build-gcc12/micoultra-agent --config config/example.json --run-for-ms 60000 2>&1 | tee logs/stage2-text-idle.jsonl
+```
+
+复现构建：`cmake -S . -B build-gcc12 -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON -DCMAKE_CXX_COMPILER=/usr/bin/g++-12`，随后 `cmake --build build-gcc12 --parallel 1`。测试没有连接真实板子，没有执行机械动作。

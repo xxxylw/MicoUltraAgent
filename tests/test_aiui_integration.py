@@ -210,6 +210,33 @@ class IntegrationTests(unittest.TestCase):
         self.assertGreaterEqual(stats['control']['duplicates'], 1)
         self.assertGreaterEqual(board.acks[102], 2)
 
+    def test_text_idle_final_and_late_results(self):
+        """Finalize without board ls, ignore late results and allow a new session."""
+        class IdleBoard(Board):
+            def control(self, conn, generation):
+                kind, ident, _ = receive(conn)
+                if kind != 1:
+                    raise ValueError('missing handshake')
+                conn.sendall(frame(255, ident, ACK))
+                conn.sendall(iat(100, 1, 'Hello'))
+                time.sleep(0.2)
+                conn.sendall(iat(101, 2, ' world'))
+                time.sleep(0.7)
+                conn.sendall(iat(102, 3, ' late') + iat(103, 4, '', final=True))
+                conn.sendall(iat(104, 1, 'Next', final=True, sid='next'))
+                while not self.stop.is_set():
+                    try:
+                        receive(conn)
+                    except socket.timeout:
+                        continue
+        events = self.run_board(IdleBoard(), '--faces', 'off')
+        finals = [e for e in events if e['event'] == 'asr.final']
+        self.assertEqual([e['text'] for e in finals], ['Hello world', 'Next'])
+        self.assertEqual([e['final_reason'] for e in finals], ['text_idle_timeout', 'board_ls'])
+        partial = [e for e in events if e['event'] == 'asr.partial'][-1]
+        self.assertGreaterEqual(finals[0]['elapsed_ms'] - partial['elapsed_ms'], 499)
+        self.assertLess(finals[0]['elapsed_ms'], finals[1]['elapsed_ms'])
+
     def test_images_enabled(self):
         """Deliver image bytes only when explicitly enabled."""
         events = self.run_board(Board(), '--images', 'on')

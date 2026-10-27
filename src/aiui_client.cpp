@@ -9,9 +9,9 @@ namespace flexiv::micoultra {
 class AiuiClient::Impl {
   public:
     Impl(boost::asio::io_context& io, Config config, EventHandler handler)
-        : config_(std::move(config)), handler_(std::move(handler)) {
+        : config_(std::move(config)), handler_(std::move(handler)), asr_timer_(io) {
         auto state = [this](ConnectionEvent event) {
-            if (event.channel == "control") assembler_.Reset();
+            if (event.channel == "control") { asr_timer_.cancel(); assembler_.Reset(); }
             else { width_ = height_ = 0; format_ = -1; }
             handler_(event);
         };
@@ -20,6 +20,21 @@ class AiuiClient::Impl {
             [this](std::uint64_t epoch, detail::Frame&& frame) { OnControl(epoch, frame); }, state, report);
         video_ = std::make_shared<detail::Channel>(io, config_, true,
             [this](std::uint64_t epoch, detail::Frame&& frame) { OnVideo(epoch, std::move(frame)); }, state, report);
+    }
+
+    void ScheduleAsrDeadline() {
+        asr_timer_.cancel();
+        const auto next = assembler_.NextDeadline();
+        if (!next) return;
+        asr_timer_.expires_at(*next);
+        asr_timer_.async_wait([this](const boost::system::error_code& error) {
+            if (error) return;
+            for (const auto& result : assembler_.Expire(detail::AsrAssembler::Clock::now())) {
+                ++asr_events_;
+                handler_(result);
+            }
+            ScheduleAsrDeadline();
+        });
     }
 
     void OnControl(std::uint64_t epoch, const detail::Frame& frame) {
@@ -52,6 +67,7 @@ class AiuiClient::Impl {
                     if (sub == "iat") {
                         auto result = assembler_.Accept(epoch, content.at("result"));
                         if (result) { ++asr_events_; handler_(*result); }
+                        ScheduleAsrDeadline();
                     } else if (sub == "vad") {
                         const auto as_string = [](const nlohmann::json& value) {
                             return value.is_string() ? value.get<std::string>() : value.dump();
@@ -94,6 +110,7 @@ class AiuiClient::Impl {
     EventHandler handler_;
     std::shared_ptr<detail::Channel> control_, video_;
     detail::AsrAssembler assembler_;
+    boost::asio::steady_timer asr_timer_;
     int width_ = 0, height_ = 0, format_ = -1;
     std::uint64_t asr_events_ = 0, face_events_ = 0, parse_errors_ = 0;
 };
@@ -108,6 +125,7 @@ void AiuiClient::Start() {
 }
 
 void AiuiClient::Stop() {
+    impl_->asr_timer_.cancel();
     impl_->control_->Stop();
     impl_->video_->Stop();
     impl_->assembler_.Reset();
