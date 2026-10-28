@@ -21,7 +21,11 @@
   "agent": {
     "name": "MICO",
     "wake_timeout_ms": 15000,
-    "system_prompt": "You are a helpful robot assistant. Reply briefly in the user's language. Do not output tools, JSON or Markdown."
+    "system_prompt": "You are a helpful robot assistant. Reply briefly in the user's language. Do not output tools, JSON or Markdown.",
+    "wake_aliases": [
+      "miko",
+      "Michael"
+    ]
   },
   "llm": {
     "enabled": false,

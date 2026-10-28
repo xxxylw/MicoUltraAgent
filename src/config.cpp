@@ -86,8 +86,9 @@ void read_config(const std::string& path, Config& config) {
         }
         if (data.contains("agent")) {
             const auto& value = data.at("agent");
-            require_keys(value, {"name", "wake_timeout_ms", "system_prompt"}, "agent");
+            require_keys(value, {"name", "wake_aliases", "wake_timeout_ms", "system_prompt"}, "agent");
             if (value.contains("name")) config.agent_name = value.at("name").get<std::string>();
+            if (value.contains("wake_aliases")) config.wake_aliases = value.at("wake_aliases").get<std::vector<std::string>>();
             if (value.contains("system_prompt")) config.system_prompt = value.at("system_prompt").get<std::string>();
             if (value.contains("wake_timeout_ms")) config.wake_timeout_ms = integer(value.at("wake_timeout_ms").dump(), "agent.wake_timeout_ms", 1000, 120000);
         }
@@ -123,6 +124,9 @@ void validate(const Config& config) {
         throw std::invalid_argument("video.receive_images requires video.enabled");
     if (config.agent_name.empty() || config.agent_name.size() > 64 || config.system_prompt.size() > 16000)
         throw std::invalid_argument("invalid agent name or prompt length");
+    if (config.wake_aliases.size() > 8 || std::any_of(config.wake_aliases.begin(), config.wake_aliases.end(),
+        [](const std::string& alias) { return alias.empty() || alias.size() > 64; }))
+        throw std::invalid_argument("agent.wake_aliases requires up to 8 names of 1..64 bytes");
     if (config.llm_provider != "bailian" && config.llm_provider != "openai_compatible")
         throw std::invalid_argument("unsupported llm.provider");
     if (config.llm_api_key.size() > 4096 || config.llm_api_key.find_first_of("\r\n") != std::string::npos)
@@ -213,7 +217,7 @@ nlohmann::json describe(const Config& config) {
             {"video", {{"port", config.video_port}, {"enabled", config.faces_enabled}, {"receive_images", config.receive_images}}},
             {"logging", {{"level", config.log_level}}},
             {"asr", {{"text_idle_ms", config.asr_text_idle_ms}}},
-            {"agent", {{"name", config.agent_name}, {"wake_timeout_ms", config.wake_timeout_ms}}},
+            {"agent", {{"name", config.agent_name}, {"wake_aliases", config.wake_aliases}, {"wake_timeout_ms", config.wake_timeout_ms}}},
             {"llm", {{"enabled", config.llm_enabled}, {"provider", config.llm_provider},
                 {"model", config.llm_model}, {"api_key_configured", !config.llm_api_key.empty()},
                 {"timeout_ms", config.llm_timeout_ms}}}};

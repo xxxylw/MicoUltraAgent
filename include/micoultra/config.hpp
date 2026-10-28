@@ -20,6 +20,7 @@ struct Config {
     std::string log_level = "info";
     int asr_text_idle_ms = 700;
     std::string agent_name = "MICO";
+    std::vector<std::string> wake_aliases;
     int wake_timeout_ms = 15000;
     bool llm_enabled = false;
     std::string llm_provider = "bailian";

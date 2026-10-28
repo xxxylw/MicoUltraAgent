@@ -55,7 +55,7 @@ function showAgent(e){
   $('conversation-title').textContent=`与 ${e.name} 对话`;
   $('agent-state').textContent=e.enabled?(names[e.phase]||e.phase):'对话未启用';
   $('dialogue-help').textContent=e.enabled?(hints[e.reason]||errors[e.reason]||'请先唤醒，再说出问题。'):'请在本地配置中启用模型后重启服务。';
-  $('wake-hint').textContent=`说“你好 ${e.name}”“Hi ${e.name}”或“Hello ${e.name}”唤醒；随后另说问题。`;
+  $('wake-hint').textContent=`说“你好 ${e.name}”“Hi ${e.name}”或“Hello ${e.name}”唤醒；随后另说问题。${e.wake_aliases?.length?` 也接受识别为 ${e.wake_aliases.join(" / ")}。`:""}`;
   $('model-state').textContent=e.enabled?e.model||'模型已启用':'模型未启用';
   $('model-text').textContent=e.enabled?`待播短句 ${e.queued_sentences||0} · ${e.model_generating?'文字生成中':e.requires_idle_confirmation?'播放状态待确认':e.playback==='playing'?'播放中':'等待下一步'}`:'等待模型配置。';
   $('playback-notice').hidden=!(e.enabled&&e.requires_idle_confirmation);

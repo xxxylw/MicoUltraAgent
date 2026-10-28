@@ -28,15 +28,21 @@ AgentRuntime::AgentRuntime(boost::asio::io_context& io, const Config& config, Ai
 bool AgentRuntime::Wake(const std::string& text) const {
     const auto normalized = Normalize(text), name = Normalize(config_.agent_name);
     if (name.empty()) return false;
-    for (const auto& prefix : {"你好", "hi", "hello"})
-        if (normalized.find(std::string(prefix) + name) != std::string::npos) return true;
+    auto names = config_.wake_aliases;
+    names.push_back(name);
+    for (const auto& candidate : names) {
+        const auto alias = Normalize(candidate);
+        if (alias.empty()) continue;
+        for (const auto& prefix : {"你好", "hi", "hello"})
+            if (normalized.find(std::string(prefix) + alias) != std::string::npos) return true;
+    }
     return false;
 }
 
 void AgentRuntime::Emit(const std::string& phase, const std::string& reason) {
     phase_ = phase;
     sink_("agent.state", {{"turn_id", turn_}, {"phase", phase}, {"reason", reason},
-        {"name", config_.agent_name}, {"enabled", config_.llm_enabled},
+        {"name", config_.agent_name}, {"wake_aliases", config_.wake_aliases}, {"enabled", config_.llm_enabled},
         {"model", config_.llm_model}, {"model_generating", generating_},
         {"playback", idle_ ? "idle" : submitted_ ? (began_ ? "playing" : "pending") : "unknown"},
         {"requires_idle_confirmation", fence_}, {"queued_sentences", queue_.size()}});

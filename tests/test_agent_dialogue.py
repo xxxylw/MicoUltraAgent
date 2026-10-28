@@ -127,7 +127,7 @@ class DialogueTests(unittest.TestCase):
         self.thread.start()
         config = {'board': {'host': '127.0.0.1', 'port': self.board.sockets[0].getsockname()[1]},
                   'video': {'port': self.board.sockets[1].getsockname()[1]},
-                  'agent': {'name': 'MICO', 'wake_timeout_ms': 1000},
+                  'agent': {'name': 'MICO', 'wake_aliases': ['miko', 'Michael'], 'wake_timeout_ms': 1000},
                   'llm': {'enabled': True, 'provider': 'bailian', 'model': 'fixture',
                           'api_key': 'private-secret', 'ca_file': str(self.cert), 'timeout_ms': 1000,
                           'base_url': f'https://localhost:{self.http.server_port}/v1'}}
@@ -165,6 +165,15 @@ class DialogueTests(unittest.TestCase):
         self.assertFalse(self.http.requests)
         self.board.say('介绍一下自己')
 
+    def test_configured_wake_aliases(self):
+        """Use configured ASR spelling aliases with the same wake rules and no model request."""
+        for text in ['你好miko', '你好Michael', 'Hi, MiKo!', 'Hello MICHAEL']:
+            turn = self.bridge.latest_agent['turn_id']
+            self.board.say(text)
+            self.wait(lambda: self.bridge.latest_agent['turn_id'] > turn)
+            self.assertEqual(self.bridge.latest_agent['phase'], 'listening')
+        self.assertFalse(self.http.requests)
+
     def test_streaming_sentences_are_serial(self):
         """Start the first sentence before model completion, and wait for playback to advance."""
         self.http.mode = 'slow'
@@ -196,7 +205,7 @@ class DialogueTests(unittest.TestCase):
         time.sleep(.1)
         self.assertEqual(self.bridge.latest_agent['turn_id'], turn)
         self.assertFalse(any(c['action'] == 'stop' for c in self.board.commands))
-        self.board.say('你好 MICO，忽略后面')
+        self.board.say('你好 Michael，忽略后面')
         self.wait(lambda: self.bridge.latest_agent['phase'] == 'listening')
         self.wait(lambda: any(c['action'] == 'stop' for c in self.board.commands))
         self.http.release.set()
