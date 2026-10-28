@@ -77,6 +77,12 @@ class AiuiClient::Impl {
                             };
                             emit(VadEvent{as_string(params.value("status", nlohmann::json(""))),
                                               as_string(params.value("faceId", nlohmann::json("")))});
+                        } else {
+                            const auto result = content.value("result", nlohmann::json{}).dump(-1, ' ', true);
+                            emit(Diagnostic{"board.result", {{"epoch", epoch}, {"sub", sub},
+                                {"result_bytes", result.size()},
+                                {"result_preview", result.substr(0, 4096)},
+                                {"truncated", result.size() > 4096}}});
                         }
                     }
                 }
