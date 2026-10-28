@@ -24,7 +24,8 @@
     "system_prompt": "You are a helpful robot assistant. Reply briefly in the user's language. Do not output tools, JSON or Markdown.",
     "wake_aliases": [
       "miko",
-      "Michael"
+      "Michael",
+      "米寇"
     ]
   },
   "llm": {
