@@ -19,7 +19,7 @@
     "text_idle_ms": 700
   },
   "agent": {
-    "name": "MICO",
+    "name": "Mico",
     "wake_timeout_ms": 15000,
     "system_prompt": "You are a helpful robot assistant. Reply briefly in the user's language. Do not output tools, JSON or Markdown.",
     "wake_aliases": [
