@@ -12,8 +12,8 @@
 
 - 只有 ASR Final 参与决策；空闲也需唤醒。
 - 名字可配置，默认 MICO；匹配“你好/Hi/Hello＋名字”，忽略英文大小写、空格和常用标点。
-- 含唤醒短语的整条 Final 仅负责唤醒或打断，不提取后半句作为提问。
-- 唤醒后等待下一条非空 Final 提问，默认等待 15 秒；普通 Final 不打断回答。
+- 含唤醒短语的 Final 唤醒或打断后，携带系统 prompt 请求模型生成招呼，不提取后半句作为提问（2026-10-28 用户更新）。
+- 模型招呼播报完成后等待下一条非空 Final 提问，默认等待 15 秒；普通 Final 不打断回答。
 - 文字空闲阈值默认 700ms，可配置；板端 ls 仍可提前结束。文字空闲不是声学静默，超时 Final 后同会话迟到修正仍被忽略。
 - 打断作废 turn_id、取消模型连接、清空短句和模型缓冲、发 stop；旧模型回调不再发布或入队。
 - 一次正常回答按完整短句逐个播放，只有当前正常流程的 BEGIN 后 COMPLETED 才推进，不依据合成完成或协议 ACK。
@@ -65,3 +65,15 @@
 用户现场 ASR 将 MICO 识别为 miko 或 Michael，因此统一配置新增 agent.wake_aliases，并在 example/local 中设为 ["miko", "Michael"]。名字与别名共用“你好 / Hi / Hello”前缀、大小写/空格/标点归一化及 Final 限制；唤醒整句仍不作为问题，普通 Partial 不打断。别名可随用户修改名字一起调整，不新增控制类。网页唤醒提示显示已配置别名。
 
 构建通过，cli_contract / agent_dialogue 2/2 通过（后者 7 个集成用例），新增用例验证四种大小写/前缀组合仅唤醒不请求模型；已有打断用例改用 Michael Final，验证取消和旧回复隔离仍通过。面板重启加载配置。
+
+## 2026-10-28：修复完整 Agent 请求与唤醒回复
+
+现场报 model_http_error。复现发现 messages.insert(begin, {{role,system},{content,prompt}} 命中 nlohmann JSON 的 initializer_list 插入重载，生成两个数组项，而非一条 system 对象。向百炼复现获得 HTTP 400 / invalid_parameter_error，message 为“message must be json_object.”。这是上位机消息构造错误，不是已确认的密钥/额度问题；此前 ModelClient 独立 smoke 通过不能证明 Agent 请求正确。现改为显式 messages=array()、push_back 单个 system 对象，再追加历史及 user 对象。
+
+用户最新要求唤醒就得到模型回复：Wake Final 取消旧轮次后以规范化“你好，配置名字。”请求模型，始终带配置的 system_prompt；不把唤醒句后半段作为问题。招呼流式生成并串行播报，完成后开始等待下一句问题。每次模型请求使用独立 turn_id，避免招呼与后续回答合并成一个气泡。所有可听招呼仍来自模型，未添加固定 TTS 回复。网页保留招呼完成快照，并避免下一轮将上一条已播完回答错误标为停止。
+
+模型 HTTP 失败事件现在保留数值状态码（如 model_http_401），网页分别提示 400 参数、401 鉴权、403 权限、429 限流/额度；不输出响应体、密钥或鉴权头。
+
+agent_dialogue 本机服务增加消息结构校验，验证 system 对象和实际 prompt，七个用例涵盖别名招呼、招呼结束后提问、仅 Final 唤醒打断、旧结果隔离、TLS、超时和 HTTP 错误；与 web_panel 2/2 通过。另用真实 C++ AgentRuntime＋实际百炼＋本机模拟板端验证“你好mico”：qwen3.8-flash 返回“你好！有什么我可以帮你的吗？”，两句模拟播放完成后进入 listening。未对真实扬声器播报；自动停止恢复的既有限制仍保留。
+
+最终重启后，隔离 Chrome 回归通过：真实摄像头、左右气泡、流式文字、取消保留、历史恢复、人脸匹配模拟及 390px 布局正常，JavaScript 异常为 0。模型 HTTP 状态和唤醒提示已加载到现场面板。

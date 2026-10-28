@@ -220,3 +220,7 @@ web_storage 与 web_panel 测试通过，覆盖按字节/条数淘汰、文件�
 已新增 ModelClient 与 AgentRuntime，统一 agent/asr/llm 配置；文字空闲 Final 改为默认 700ms。用户决策：Final 中含“你好/Hi/Hello＋可配置名字”才唤醒或打断，整句不提取新问题，等待下一条 Final 提问；其他讲话不打断回答。HTTPS/SSE 接百炼 OpenAI 兼容接口，流式短句串行调用现有 Speak。取消作废旧轮次，不恢复旧回答。
 
 播放器回调无可靠请求 ID，初始、断线和 stop 后 unknown；联调暂用实际静音后人工确认空闲，不宣称无缝打断恢复已完成。真实百炼需要 config/local.json 填 Base URL、模型和密钥后启用，当前不凭模拟服务宣称实机完成。RK 表情、多人检测及阶段三遗留项仍待验收。详细交付和测试见[阶段四验证记录](stage4-validation.md)。
+
+### 2026-10-28：更新唤醒回复规则
+
+按用户最新要求，“你好/Hi/Hello＋名字或别名”的 Final 不再只等待问题，而是携带系统 prompt 请求模型生成招呼；整句后半段仍不作为新问题。招呼播报结束后才开始等待提问。已修复 Agent 请求的 system 消息数组误插入问题，真实百炼完整 Agent 链路已验证收到招呼；物理播放与中断恢复继续单独验收。见[阶段四记录](stage4-validation.md)。

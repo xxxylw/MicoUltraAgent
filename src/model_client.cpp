@@ -68,7 +68,7 @@ struct ModelClient::Request : std::enable_shared_from_this<Request> {
         beast::get_lowest_layer(stream).socket().close(ignored);
     }
 
-    void Fail(const char* reason) {
+    void Fail(const std::string& reason) {
         if (stopped) return;
         Close();
         handler("error", reason);
@@ -101,7 +101,7 @@ struct ModelClient::Request : std::enable_shared_from_this<Request> {
         http::async_read_header(stream, input, response, [self](Error e, std::size_t) {
             if (self->stopped) return;
             if (e) { self->Fail("model_header_failed"); return; }
-            if (self->response.get().result_int() != 200) { self->Fail("model_http_error"); return; }
+            if (self->response.get().result_int() != 200) { self->Fail("model_http_" + std::to_string(self->response.get().result_int())); return; }
             const auto content_type = self->response.get()[http::field::content_type];
             if (content_type.find("text/event-stream") == beast::string_view::npos) {
                 self->Fail("model_expected_sse"); return;

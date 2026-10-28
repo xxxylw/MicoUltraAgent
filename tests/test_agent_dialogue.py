@@ -65,7 +65,12 @@ class ModelHandler(http.server.BaseHTTPRequestHandler):
         """Send UTF-8 and SSE delimiters across many arbitrary TLS writes."""
         value = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
         self.server.requests.append((self.path, self.headers.get('Authorization'), value))
-        mode = self.server.mode
+        if not all(isinstance(m, dict) and 'role' in m and 'content' in m for m in value['messages']):
+            self.send_response(400)
+            self.end_headers()
+            return
+        greeting = value['messages'][-1]['content'] == '你好，MICO。'
+        mode = 'normal' if greeting else self.server.mode
         if mode == 'stall':
             self.server.release.wait(3)
         if mode == 'http_error':
@@ -78,7 +83,7 @@ class ModelHandler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         try:
             self.wfile.write(b': keepalive\r\n\r\n')
-            for index, text in enumerate(['第一句。', '第二句。']):
+            for index, text in enumerate(['你好。'] if greeting else ['第一句。', '第二句。']):
                 body = {'choices': [{'index': 0, 'delta': {'content': text}, 'finish_reason': None}]}
                 encoded = ('data: ' + json.dumps(body, ensure_ascii=False) + '\r\n\r\n').encode()
                 for start in range(0, len(encoded), 7):
@@ -127,7 +132,7 @@ class DialogueTests(unittest.TestCase):
         self.thread.start()
         config = {'board': {'host': '127.0.0.1', 'port': self.board.sockets[0].getsockname()[1]},
                   'video': {'port': self.board.sockets[1].getsockname()[1]},
-                  'agent': {'name': 'MICO', 'wake_aliases': ['miko', 'Michael'], 'wake_timeout_ms': 1000},
+                  'agent': {'name': 'MICO', 'wake_aliases': ['miko', 'Michael'], 'wake_timeout_ms': 1000, 'system_prompt': 'Fixture system prompt.'},
                   'llm': {'enabled': True, 'provider': 'bailian', 'model': 'fixture',
                           'api_key': 'private-secret', 'ca_file': str(self.cert), 'timeout_ms': 1000,
                           'base_url': f'https://localhost:{self.http.server_port}/v1'}}
@@ -159,20 +164,31 @@ class DialogueTests(unittest.TestCase):
     def starts(self):
         return [c['text'] for c in self.board.commands if c['action'] == 'start']
 
+    def greet(self, text='HELLO, mico! 后面这段必须忽略'):
+        """A wake calls the model with system context and waits for its greeting playback."""
+        self.board.say(text)
+        self.wait(lambda: self.starts() == ['你好。'])
+        self.wait(lambda: self.bridge.latest_model and self.bridge.latest_model['done'])
+        request = self.http.requests[-1][2]
+        self.assertEqual(request['messages'][0]['role'], 'system')
+        self.assertIn('Fixture system prompt.', request['messages'][0]['content'])
+        self.assertIn('MICO', request['messages'][0]['content'])
+        self.assertEqual(request['messages'][-1]['content'], '你好，MICO。')
+        self.assertTrue(all(isinstance(m, dict) for m in request['messages']))
+        self.board.player(5)
+        self.wait(lambda: self.bridge.latest_agent['reason'] == 'greeting_completed')
+        self.http.requests.clear()
+        self.board.commands.clear()
+
     def ask(self):
-        self.board.say('HELLO, mico! 后面这段必须忽略')
-        self.wait(lambda: self.bridge.latest_agent['phase'] == 'listening')
-        self.assertFalse(self.http.requests)
+        self.greet()
         self.board.say('介绍一下自己')
 
     def test_configured_wake_aliases(self):
-        """Use configured ASR spelling aliases with the same wake rules and no model request."""
+        """Each spelling alias generates a prompt-backed greeting, not a fixed reply."""
         for text in ['你好miko', '你好Michael', 'Hi, MiKo!', 'Hello MICHAEL']:
-            turn = self.bridge.latest_agent['turn_id']
-            self.board.say(text)
-            self.wait(lambda: self.bridge.latest_agent['turn_id'] > turn)
+            self.greet(text)
             self.assertEqual(self.bridge.latest_agent['phase'], 'listening')
-        self.assertFalse(self.http.requests)
 
     def test_streaming_sentences_are_serial(self):
         """Start the first sentence before model completion, and wait for playback to advance."""
@@ -206,17 +222,19 @@ class DialogueTests(unittest.TestCase):
         self.assertEqual(self.bridge.latest_agent['turn_id'], turn)
         self.assertFalse(any(c['action'] == 'stop' for c in self.board.commands))
         self.board.say('你好 Michael，忽略后面')
-        self.wait(lambda: self.bridge.latest_agent['phase'] == 'listening')
+        self.wait(lambda: self.bridge.latest_agent['turn_id'] > turn)
         self.wait(lambda: any(c['action'] == 'stop' for c in self.board.commands))
         self.http.release.set()
         self.board.player(5)
         time.sleep(.25)
         self.assertEqual(len(self.starts()), 1)
         self.assertTrue(self.bridge.latest_agent['requires_idle_confirmation'])
-        self.assertIsNone(self.bridge.latest_model)
-        self.assertEqual(len(self.http.requests), 1)
+        self.wait(lambda: self.bridge.latest_model is not None and self.bridge.latest_model['done'])
+        self.assertEqual(self.bridge.latest_model['text'], '你好。')
+        self.assertGreater(self.bridge.latest_model['turn_id'], turn)
+        self.assertEqual(len(self.http.requests), 2)
         snapshot = self.bridge.snapshot()
-        cancelled = [e for e in snapshot['history'] if e['event'] == 'model.cancelled']
+        cancelled = [e for e in snapshot['history'] if e['event'] == 'model.cancelled' and e['turn_id'] == turn]
         self.assertEqual(cancelled[-1]['text'], '第一句。')
         inputs = [e['kind'] for e in snapshot['history'] if e['event'] == 'agent.input']
         self.assertIn('wake', inputs)
@@ -229,7 +247,7 @@ class DialogueTests(unittest.TestCase):
         self.http.mode = 'http_error'
         self.ask()
         self.wait(lambda: self.bridge.latest_agent['phase'] == 'error')
-        self.assertEqual(self.bridge.latest_agent['reason'], 'model_http_error')
+        self.assertEqual(self.bridge.latest_agent['reason'], 'model_http_401')
         self.assertFalse(self.starts())
         self.assertNotIn('private-secret', json.dumps(list(self.bridge.events)))
 
@@ -243,15 +261,14 @@ class DialogueTests(unittest.TestCase):
         self.wait(lambda: self.bridge.latest_agent is not None)
         self.bridge.command({'action': 'confirm_idle'})
         self.wait(lambda: self.bridge.latest_agent['reason'] == 'operator_confirmed_idle')
-        self.ask()
+        self.board.say('你好MICO')
         self.wait(lambda: self.bridge.latest_agent['phase'] == 'error')
         self.assertEqual(self.bridge.latest_agent['reason'], 'model_tls_failed')
         self.assertFalse(self.http.requests)
 
     def test_model_timeout_and_wake_timeout(self):
         """Expire an unanswered wake and cancel a request stalled before response headers."""
-        self.board.say('Hi MICO')
-        self.wait(lambda: self.bridge.latest_agent['phase'] == 'listening')
+        self.greet('Hi MICO')
         self.wait(lambda: self.bridge.latest_agent['reason'] == 'wake_timeout')
         self.assertFalse(self.http.requests)
         self.http.mode = 'stall'

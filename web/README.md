@@ -91,7 +91,7 @@ python3 web/test_stream_recovery.py
 
 网页和 C++ 共用 `config/local.json`，也可用 `python3 web/server.py --config PATH` 指定同一配置。首次复制 `config/example.json`，填写 `llm.base_url`、`model`、`api_key`，将 `llm.enabled` 设为 true 后重启面板。真实密钥仅留在被忽略的本地文件中，`--check-config` 和启动日志只显示密钥是否配置，不打印密钥。未配置时保持原手动联调能力，不请求模型。
 
-`agent.name` 默认 MICO；在 ASR Final 中匹配“你好＋名字”“Hi＋名字”“Hello＋名字”，忽略英文大小写、空格和常用标点。唤醒句仅唤醒/打断，整句剩余文字不作为提问；15 秒内下一条非空 Final 才作为问题，超时回到等待唤醒。Partial 只用于观察；文字空闲 Final 默认 700ms，由 `asr.text_idle_ms` 调整，这不是音频静默时长。回答期间普通 Final 不打断、不排队，包含唤醒短语的 Final 才取消旧轮次。
+`agent.name` 默认 MICO；在 ASR Final 中匹配“你好＋名字”“Hi＋名字”“Hello＋名字”，忽略英文大小写、空格和常用标点。唤醒句触发携带系统 prompt 的模型招呼（整句剩余文字不作为提问）；招呼播报完成后等待 15 秒，下一条非空 Final 作为问题，超时回到等待唤醒。Partial 只用于观察；文字空闲 Final 默认 700ms，由 `asr.text_idle_ms` 调整，这不是音频静默时长。回答期间普通 Final 不打断、不排队，包含唤醒短语的 Final 才取消旧轮次。
 
 C++ ModelClient 使用 HTTPS、证书和主机名校验，通过 OpenAI 兼容协议流式接收文字；AgentRuntime 在句号、问号、感叹号、换行等完整边界入队，每次仅提交一句 TTS，已归属的播放 BEGIN/COMPLETED 驱动后续句。模型首句生成后可先播，后文继续生成，不逐 token 覆盖板端，也没有声称板端支持一次请求持续追加文字。Web 只显示事件，不负责对话策略。
 

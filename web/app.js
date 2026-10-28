@@ -50,12 +50,14 @@ function modelBadge(turn,text){
 }
 function showAgent(e){
   const names={idle:'等待唤醒',listening:'等待你的问题',thinking:'正在组织回答',speaking:'正在播报',error:'对话需要处理'};
-  const hints={wake_detected:`已听到唤醒，请再说一句你的问题。`,wake_timeout:'等待提问超时，请重新唤醒。',model_requested:'已收到问题，正在生成回答。',speech_submitted:'回答已提交播报，等待播放开始。',playback_begin:'正在播报，模型可能仍在生成后续内容。',answer_completed:'本轮回答已结束，可以重新唤醒提问。',playback_unknown:'回答文字可继续显示，播报需先确认设备空闲。',connected_playback_unknown:'语音已连接，请先确认设备当前没有播报。',control_disconnected:'设备语音连接中断，正在等待恢复。',operator_confirmed_idle:'播报已就绪，请先唤醒，再单独提问。',manual_stop:'已请求停止，旧回答已取消。',manual_speech:'正在进行手动播报测试。'};
+  const hints={wake_detected:'已听到唤醒，正在准备回应。',greeting_completed:'已回应唤醒，请说出你的问题。',wake_timeout:'等待提问超时，请重新唤醒。',model_requested:'已收到问题，正在生成回答。',speech_submitted:'回答已提交播报，等待播放开始。',playback_begin:'正在播报，模型可能仍在生成后续内容。',answer_completed:'本轮回答已结束，可以重新唤醒提问。',playback_unknown:'回答文字可继续显示，播报需先确认设备空闲。',connected_playback_unknown:'语音已连接，请先确认设备当前没有播报。',control_disconnected:'设备语音连接中断，正在等待恢复。',operator_confirmed_idle:'播报已就绪，请先唤醒，再单独提问。',manual_stop:'已请求停止，旧回答已取消。',manual_speech:'正在进行手动播报测试。'};
   const errors={model_http_error:'模型接口返回错误，请检查配置与额度。',model_timeout:'模型请求超时，请重新唤醒后提问。',model_tls_failed:'模型连接的证书校验失败。',model_connect_failed:'暂时无法连接模型服务。',model_invalid_stream:'模型返回的流式数据无法处理。',playback_begin_timeout:'未收到播放开始反馈。',playback_end_timeout:'未收到播放完成反馈。',synthesis_failed:'设备语音合成失败。'};
   $('conversation-title').textContent=`与 ${e.name} 对话`;
   $('agent-state').textContent=e.enabled?(names[e.phase]||e.phase):'对话未启用';
-  $('dialogue-help').textContent=e.enabled?(hints[e.reason]||errors[e.reason]||'请先唤醒，再说出问题。'):'请在本地配置中启用模型后重启服务。';
-  $('wake-hint').textContent=`说“你好 ${e.name}”“Hi ${e.name}”或“Hello ${e.name}”唤醒；随后另说问题。${e.wake_aliases?.length?` 也接受识别为 ${e.wake_aliases.join(" / ")}。`:""}`;
+  const http=e.reason?.match(/^model_http_(\d{3})$/);
+  const httpHint=http?`模型接口返回 HTTP ${http[1]}：${({'400':'请求参数有误','401':'密钥无效或未授权','403':'没有模型访问权限','429':'请求限流或额度不足'})[http[1]]||'服务暂时不可用'}。`:'';
+  $('dialogue-help').textContent=e.enabled?(e.greeting&&e.reason==='model_requested'?'正在生成唤醒回复。':hints[e.reason]||errors[e.reason]||httpHint||'请先唤醒，再说出问题。'):'请在本地配置中启用模型后重启服务。';
+  $('wake-hint').textContent=`说“你好 ${e.name}”“Hi ${e.name}”或“Hello ${e.name}”唤醒，等回复后再提问。${e.wake_aliases?.length?` 也接受识别为 ${e.wake_aliases.join(" / ")}。`:""}`;
   $('model-state').textContent=e.enabled?e.model||'模型已启用':'模型未启用';
   $('model-text').textContent=e.enabled?`待播短句 ${e.queued_sentences||0} · ${e.model_generating?'文字生成中':e.requires_idle_confirmation?'播放状态待确认':e.playback==='playing'?'播放中':'等待下一步'}`:'等待模型配置。';
   $('playback-notice').hidden=!(e.enabled&&e.requires_idle_confirmation);
@@ -73,8 +75,9 @@ function handle(e){
     if(e.faces)handle(e.faces);
     if(e.agent)handle(e.agent);
     if(e.model&&(!e.agent||e.model.turn_id===e.agent.turn_id)){
-      state.modelTurn=e.model.turn_id;state.modelText=e.model.text;
-      modelMessage(e.model,e.model.text,e.agent?.reason==='answer_completed'?'播报完成':e.model.done?'生成完成 · 播放状态见上方':'正在生成');
+      const completed=['answer_completed','greeting_completed'].includes(e.agent?.reason);
+      state.modelTurn=completed?null:e.model.turn_id;state.modelText=e.model.text;
+      modelMessage(e.model,e.model.text,completed?'播报完成':e.model.done?'生成完成 · 播放状态见上方':'正在生成');
     }
     if(e.vad){state.vad=e.vad;state.vadAt=performance.now()-Math.max(0,e.server_now_ms-e.vad.server_ms);}
     controls();return;
@@ -93,14 +96,14 @@ function handle(e){
     const previous=state.agent;
     state.agent=e;state.agentName=e.name;
     if(e.phase==='error')modelBadge(state.modelTurn,'异常结束');
-    else if(e.reason==='answer_completed')modelBadge(e.turn_id,'播报完成');
+    else if(e.reason==='answer_completed'){modelBadge(e.turn_id,'播报完成');state.modelTurn=null;state.modelText='';}
     else if(e.phase==='speaking')modelBadge(e.turn_id,e.model_generating?'生成并播报中':'正在播报');
     if(previous&&previous.turn_id!==e.turn_id&&state.modelTurn!==null)modelBadge(state.modelTurn,e.phase==='error'?'异常结束':'已停止');
     if(e.phase==='listening'||e.phase==='error'){state.modelTurn=null;state.modelText='';}
     showAgent(e);return;
   }
   if(e.event==='agent.input'){
-    const badges={wake:'唤醒',interrupt:'唤醒 · 打断旧回答',question:'已提交问题',ignored_busy:'未处理 · 正在回答',ignored_asleep:'未唤醒 · 仅记录'};
+    const badges={wake:'唤醒 · 已请求回复',interrupt:'打断旧回答 · 已请求回复',question:'已提交问题',ignored_busy:'未处理 · 正在回答',ignored_asleep:'未唤醒 · 仅记录'};
     const item=message(e.text,'你',badges[e.kind]||'已识别',`${e.epoch}/${e.session_id}/${e.stream_id}`,false,e,true);
     item.classList.toggle('ignored',e.kind.startsWith('ignored'));
     if(e.kind==='ignored_asleep')$('dialogue-help').textContent=`尚未识别到完整唤醒短语，请先说“你好 ${state.agentName}”，再另说问题。`;

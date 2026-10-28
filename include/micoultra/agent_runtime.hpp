@@ -31,7 +31,8 @@ class AgentRuntime {
     void Split(bool final);
     void Pump();
     void PlaybackUnknown(const std::string& reason);
-    void WaitForQuestion();
+    void WaitForQuestion(const std::string& reason = "wake_detected");
+    void StartModel(const std::string& question, bool greeting);
     bool Wake(const std::string& text) const;
 
     boost::asio::io_context& io_;
@@ -43,7 +44,7 @@ class AgentRuntime {
     std::uint64_t turn_ = 0, epoch_ = 0, play_serial_ = 0;
     bool connected_ = false, stopped_ = false, waiting_ = false, generating_ = false;
     bool idle_ = false, submitted_ = false, began_ = false, done_ = false;
-    bool fence_ = false;
+    bool fence_ = false, greeting_ = false;
     std::string buffer_, answer_, question_, phase_ = "idle";
     std::deque<std::string> queue_;
     nlohmann::json history_ = nlohmann::json::array();

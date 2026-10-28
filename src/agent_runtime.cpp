@@ -43,7 +43,7 @@ void AgentRuntime::Emit(const std::string& phase, const std::string& reason) {
     phase_ = phase;
     sink_("agent.state", {{"turn_id", turn_}, {"phase", phase}, {"reason", reason},
         {"name", config_.agent_name}, {"wake_aliases", config_.wake_aliases}, {"enabled", config_.llm_enabled},
-        {"model", config_.llm_model}, {"model_generating", generating_},
+        {"model", config_.llm_model}, {"model_generating", generating_}, {"greeting", greeting_},
         {"playback", idle_ ? "idle" : submitted_ ? (began_ ? "playing" : "pending") : "unknown"},
         {"requires_idle_confirmation", fence_}, {"queued_sentences", queue_.size()}});
 }
@@ -53,7 +53,7 @@ void AgentRuntime::Cancel(bool stop_audio) {
         sink_("model.cancelled", {{"turn_id", turn_}, {"text", answer_}});
     }
     ++turn_;
-    waiting_ = generating_ = done_ = false;
+    waiting_ = generating_ = done_ = greeting_ = false;
     wake_timer_.cancel(); playback_timer_.cancel(); ++play_serial_;
     model_.Cancel(); queue_.clear(); buffer_.clear(); answer_.clear(); question_.clear();
     // No wire request ID is available on EVENT_TTS. A cancelled playback cannot safely unlock a later turn.
@@ -66,9 +66,9 @@ void AgentRuntime::Cancel(bool stop_audio) {
     submitted_ = began_ = false;
 }
 
-void AgentRuntime::WaitForQuestion() {
+void AgentRuntime::WaitForQuestion(const std::string& reason) {
     waiting_ = true;
-    Emit("listening", "wake_detected");
+    Emit("listening", reason);
     const auto turn = turn_;
     wake_timer_.expires_after(std::chrono::milliseconds(config_.wake_timeout_ms));
     wake_timer_.async_wait([this, turn](const boost::system::error_code& e) {
@@ -88,15 +88,22 @@ void AgentRuntime::OnAsr(const AsrResult& event) {
         const bool interrupted = generating_ || done_ || submitted_ || !queue_.empty();
         Cancel(true);
         input(interrupted ? "interrupt" : "wake");
-        WaitForQuestion();
+        StartModel("你好，" + config_.agent_name + "。", true);
         return;
     }
     if (!waiting_) { input(generating_ || done_ || submitted_ ? "ignored_busy" : "ignored_asleep"); return; }
     input("question");
+    StartModel(event.text, false);
+}
+
+void AgentRuntime::StartModel(const std::string& question, bool greeting) {
+    ++turn_;
     waiting_ = false; wake_timer_.cancel();
-    question_ = event.text; answer_.clear(); buffer_.clear();
-    auto messages = history_;
-    messages.insert(messages.begin(), {{"role", "system"}, {"content", config_.system_prompt + " Your name is " + config_.agent_name + "."}});
+    greeting_ = greeting;
+    question_ = question; answer_.clear(); buffer_.clear();
+    auto messages = nlohmann::json::array();
+    messages.push_back({{"role", "system"}, {"content", config_.system_prompt + " Your name is " + config_.agent_name + "."}});
+    for (const auto& item : history_) messages.push_back(item);
     messages.push_back({{"role", "user"}, {"content", question_}});
     generating_ = true; done_ = false;
     Emit("thinking", "model_requested");
@@ -182,8 +189,11 @@ void AgentRuntime::Pump() {
             if (history_.size() <= 2) { history_.clear(); break; }
             history_.erase(history_.begin(), history_.begin() + 2);
         }
-        done_ = false; Emit("idle", "answer_completed");
+        const bool was_greeting = greeting_;
+        done_ = greeting_ = false;
+        Emit("idle", "answer_completed");
         answer_.clear(); question_.clear();
+        if (was_greeting) WaitForQuestion("greeting_completed");
     }
 }
 

@@ -101,7 +101,7 @@ class Bridge:
                 self.latest_faces = event
             elif name == 'agent.state':
                 self.latest_agent = event
-                if event['phase'] in ('listening', 'error'):
+                if event['phase'] in ('listening', 'error') and event.get('reason') != 'greeting_completed':
                     self.latest_model = None
             elif name == 'model.delta':
                 if self.latest_model is None or self.latest_model['turn_id'] != event['turn_id']:
