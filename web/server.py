@@ -56,6 +56,7 @@ class Bridge:
         self.connections = {}
         self.latest_faces = None
         self.latest_asr = None
+        self.latest_vad = None
         self.frame = None
         self.sequence = 0
         self.frame_sequence = 0
@@ -79,6 +80,8 @@ class Bridge:
         """Assign a local timestamp and wake independent browser subscribers."""
         with self.condition:
             event['server_ms'] = int(time.monotonic() * 1000)
+            if event['event'] == 'vad.event':
+                event['epoch'] = self.connections.get('control', {}).get('epoch')
             self.sequence += 1
             encoded = (json.dumps(event, ensure_ascii=False) + '\n').encode('utf-8')
             self.events.append((self.sequence, event), len(encoded))
@@ -91,8 +94,11 @@ class Bridge:
                     self.latest_faces = None
                 if event['channel'] == 'control' and not event['ready']:
                     self.latest_asr = None
+                    self.latest_vad = None
             elif name == 'faces.frame':
                 self.latest_faces = event
+            elif name == 'vad.event':
+                self.latest_vad = event
             elif name.startswith('asr.'):
                 self.latest_asr = event if name == 'asr.partial' else None
                 if name == 'asr.final':
@@ -107,6 +113,7 @@ class Bridge:
             return {'event': 'web.snapshot', 'sequence': self.sequence, 'alive': self.alive,
                     'connections': self.connections.copy(), 'faces': self.latest_faces,
                     'partial': self.latest_asr, 'history': list(self.history),
+                    'vad': self.latest_vad, 'server_now_ms': int(time.monotonic() * 1000),
                     'storage': {'runtime_log': self.log.stats(), 'event_log': self.event_log.stats(),
                                 'event_limit': self.events.maxlen, 'history_limit': self.history.maxlen,
                                 'event_bytes': self.events.bytes, 'history_bytes': self.history.bytes,

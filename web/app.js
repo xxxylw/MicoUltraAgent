@@ -1,7 +1,8 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const state = {control:false, web:false, faces:null, facesAt:0, imageUrl:null, imageAt:0,
-  imageEpoch:null, imageServerMs:0, imageSeq:0, messageKeys:new Set(), pending:new Map()};
+  imageEpoch:null, imageServerMs:0, imageSeq:0, vad:null, vadAt:0, controlEpoch:null,
+  messageKeys:new Set(), pending:new Map()};
 const camera=$('camera'), overlay=$('face-overlay');
 let frameController=null, lastEventAt=performance.now(), overlayKey='';
 const phaseNames={submitted:'已提交 · 等待反馈',stop_submitted:'停止指令已提交',synthesis_started:'合成开始',synthesis_ended:'合成结束 · 播放待确认'};
@@ -13,6 +14,7 @@ function clearCamera(){
   state.imageUrl=null;state.imageSeq=0;state.faces=null;overlayKey='';
   camera.removeAttribute('src');camera.hidden=true;overlay.replaceChildren();
   $('camera-empty').hidden=false;$('frame-state').textContent='暂无新图像';$('face-count').textContent='等待新的人脸数据';
+  speakerMatch([]);
 }
 function timeLabel(event){return typeof event.elapsed_ms==='number'?(event.elapsed_ms/1000).toFixed(3)+'s':new Date().toLocaleTimeString('zh-CN',{hour12:false});}
 function message(text,label,badge,key,manual=false,event={}){
@@ -30,15 +32,20 @@ function message(text,label,badge,key,manual=false,event={}){
 function timeline(e,text){const li=document.createElement('li');li.textContent=`${timeLabel(e)}  ${text}`;$('timeline').prepend(li);while($('timeline').children.length>80)$('timeline').lastChild.remove();}
 function handle(e){
   if(e.event==='web.snapshot'){
-    setWeb(Boolean(e.alive));state.control=false;
+    setWeb(Boolean(e.alive));state.control=false;state.vad=null;
     for(const connection of Object.values(e.connections))handle(connection);
     for(const item of e.history)handle(item);
     if(e.partial)handle(e.partial);
     if(e.faces)handle(e.faces);
+    if(e.vad){state.vad=e.vad;state.vadAt=performance.now()-Math.max(0,e.server_now_ms-e.vad.server_ms);}
     controls();return;
   }
   if(e.event==='web.disconnected'){setWeb(false);state.control=false;chip('control-state','语音 · 连接失效',false);chip('video-state','视觉 · 连接失效',false);$('partial').textContent='—';clearCamera();return;}
   if(e.event==='board.connection'){
+    if(e.channel==='control'){
+      if(!e.ready||state.controlEpoch!==e.epoch)state.vad=null;
+      state.controlEpoch=e.epoch;
+    }
     if(e.channel==='control'){state.control=Boolean(e.ready);chip('control-state',e.ready?'语音 · 已连接':'语音 · 未连接',e.ready);if(!e.ready){$('partial').textContent='—';$('asr-state').textContent='连接中断';}}
     if(e.channel==='faces'){chip('video-state',e.ready?'视觉 · 已连接':'视觉 · 未连接',e.ready);clearCamera();}
     controls();return;
@@ -61,7 +68,10 @@ function handle(e){
     timeline(e,`命令 ${e.action||''} · ${e.ok?'已提交':'失败'}`);return;
   }
   if(e.event==='command.ack')timeline(e,`板端 ACK · 命令 ${e.id}`);
-  if(e.event==='vad.event')timeline(e,`VAD ${e.status} · faceId ${e.face_id||'—'}`);
+  if(e.event==='vad.event'){
+    state.vad=e;state.vadAt=performance.now();
+    timeline(e,`VAD ${e.status} · faceId ${e.face_id||'—'}`);
+  }
   if(e.event==='web.marker')timeline(e,`现场标记 · ${e.text}`);
   if(e.event==='protocol.payload_error')timeline(e,'板端数据解析错误');
 }
@@ -114,23 +124,41 @@ function svgElement(name,attrs,text){
   if(text!==undefined)element.textContent=text;
   return element;
 }
+function speakerMatch(faces){
+  const vad=state.vad, id=String(vad?.face_id??'');
+  $('face-ids').textContent=faces.length?faces.map(f=>String(f.track_id)).join('、'):'—';
+  $('vad-face').textContent=id||'—';$('vad-status').textContent=vad?.status??'—';
+  let text='等待语音数据', matched=null;
+  if(!state.web||!state.control)text='连接中断 · 目标未知';
+  else if(vad){
+    if(vad.epoch!==state.controlEpoch||performance.now()-state.vadAt>2000)text='VAD 已过期 · 目标未知';
+    else if(!/^\d+$/.test(id))text='faceId 无效 · 目标未知';
+    else if(!faces.length)text='无新鲜人脸 · 目标未知';
+    else if(faces.filter(f=>String(f.track_id)===id).length===1){matched=id;text=`已匹配 ID ${id} · 最近语音目标`;}
+    else text=`未匹配 faceId ${id} · 目标未知`;
+  }
+  $('speaker-match').textContent=text;$('speaker-match').className=matched===null?'':'matched';
+  return matched;
+}
 function draw(){
-  if(!state.imageUrl)return;
+  if(!state.imageUrl){speakerMatch([]);return;}
   if(performance.now()-state.imageAt>1500){clearCamera();$('frame-state').textContent='图像已过期 · 正在重连';return;}
   const e=state.faces;
   const fresh=e&&e.epoch===state.imageEpoch&&performance.now()-state.facesAt<500&&Math.abs(e.server_ms-state.imageServerMs)<350;
   const faces=fresh?e.faces:[];
+  const speaker=speakerMatch(faces);
   $('face-count').textContent=fresh?`检测到 ${faces.length} 张人脸`:'人脸检测已过期 / 等待新数据';
   if(fresh&&faces.length){const face=faces[0];$('face-info').textContent=`ID ${face.track_id} · 偏差 ${face.offset_px.map(v=>Math.round(v)).join(', ')} px`;}else $('face-info').textContent='坐标：右 / 下为正';
-  const key=fresh?`${e.epoch}/${e.frame_index}/${e.server_ms}`:'stale';
+  const key=(fresh?`${e.epoch}/${e.frame_index}/${e.server_ms}`:'stale')+`/${speaker}`;
   if(key===overlayKey)return;
   overlayKey=key;overlay.replaceChildren();
   if(!fresh)return;
   overlay.setAttribute('viewBox',`0 0 ${e.image_width} ${e.image_height}`);
   for(const face of faces){
+    const selected=String(face.track_id)===speaker, color=selected?'#ffce57':'#78f2ba';
     const [x,y,w,h]=face.box;
-    overlay.append(svgElement('rect',{x,y,width:w,height:h,fill:'none',stroke:'#78f2ba','stroke-width':3}));
-    overlay.append(svgElement('text',{x:x+4,y:Math.max(22,y-8),fill:'#78f2ba','font-size':22,'font-family':'sans-serif',stroke:'#153e2d','stroke-width':.6},`ID ${face.track_id}`));
+    overlay.append(svgElement('rect',{x,y,width:w,height:h,fill:'none',stroke:color,'stroke-width':selected?5:3}));
+    overlay.append(svgElement('text',{x:x+4,y:Math.max(22,y-8),fill:color,'font-size':22,'font-family':'sans-serif',stroke:'#153e2d','stroke-width':.6},`ID ${face.track_id}${selected?' · 语音目标':''}`));
   }
 }
 function loadImage(url,signal){

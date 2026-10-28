@@ -73,6 +73,11 @@ class WebTests(unittest.TestCase):
         self.assertTrue(state['alive'])
         self.assertEqual(state['history'][0]['text'], 'Hello')
         self.assertEqual(state['faces']['faces'][0]['track_id'], 0)
+        self.bridge.publish({'event': 'vad.event', 'face_id': '0', 'status': '1'})
+        snapshot = self.bridge.snapshot()
+        self.assertEqual(snapshot['vad']['face_id'], '0')
+        self.assertEqual(snapshot['vad']['epoch'], snapshot['connections']['control']['epoch'])
+        self.assertGreaterEqual(snapshot['server_now_ms'], snapshot['vad']['server_ms'])
         with self.request('/frame.jpg') as response:
             self.assertEqual(response.read(), b'x' * 200000)
             self.assertEqual(response.headers['Content-Type'], 'image/jpeg')

@@ -42,7 +42,10 @@ async def main():
   await call('Emulation.setDeviceMetricsOverride',{'width':1440,'height':1200,'deviceScaleFactor':1,'mobile':False})
   await call('Page.navigate',{'url':args.url})
   await asyncio.sleep(2)
-  real=await js("({control:document.getElementById('control-state').textContent,video:document.getElementById('video-state').textContent,width:document.getElementById('camera').naturalWidth,height:document.getElementById('camera').naturalHeight,live:document.getElementById('frame-state').textContent,ready:!document.getElementById('speak').disabled})")
+  for attempt in range(20):
+   real=await js("({control:document.getElementById('control-state').textContent,video:document.getElementById('video-state').textContent,width:document.getElementById('camera').naturalWidth,height:document.getElementById('camera').naturalHeight,live:document.getElementById('frame-state').textContent,ready:!document.getElementById('speak').disabled})")
+   if real['ready'] and real['width']==1432 and real['height']==1228 and real['live'].startswith('LIVE'):break
+   await asyncio.sleep(.25)
   assert real['ready'] and real['width']==1432 and real['height']==1228 and real['live'].startswith('LIVE'),real
   screenshot=await call('Page.captureScreenshot',{'format':'png','captureBeyondViewport':True})
   (args.output_dir / 'desktop.png').write_bytes(base64.b64decode(screenshot['data']))
@@ -51,6 +54,25 @@ async def main():
   assert results['count']==1 and '<script>' in results['text'] and not results['script'] and results['partial']=='—',results
   overlay=await js("handle({event:'faces.frame',epoch:state.imageEpoch,server_ms:state.imageServerMs,image_width:camera.naturalWidth,image_height:camera.naturalHeight,faces:[{track_id:777,box:[100,100,200,200],offset_px:[0,0]}]});draw();({x:document.querySelector('#face-overlay rect').getAttribute('x'),width:document.querySelector('#face-overlay rect').getAttribute('width'),count:document.getElementById('face-count').textContent})")
   assert overlay['x']=='100' and overlay['width']=='200' and '1' in overlay['count'],overlay
+  speaker=await js("""(()=>{
+    const faces=[{track_id:777,box:[100,100,200,200],offset_px:[0,0]},{track_id:888,box:[400,100,200,200],offset_px:[0,0]}];
+    const refresh=()=>{state.facesAt=performance.now();state.imageAt=performance.now();state.faces.server_ms=state.imageServerMs;draw();};
+    handle({event:'faces.frame',epoch:state.imageEpoch,server_ms:state.imageServerMs,image_width:1432,image_height:1228,faces});
+    const vad=id=>handle({event:'vad.event',epoch:state.controlEpoch,face_id:id,status:'1'});
+    const selected=()=>Array.from(overlay.querySelectorAll('rect')).map(r=>r.getAttribute('stroke'));
+    vad('777');refresh();const first=selected();
+    vad('888');refresh();const second=selected();
+    vad('999');refresh();const unknown=$('speaker-match').textContent, unmatched=selected();
+    vad('888');state.vadAt-=2100;refresh();const expired=$('speaker-match').textContent, cleared=selected();
+    vad('888');handle({event:'board.connection',channel:'control',epoch:state.controlEpoch,ready:false});refresh();const disconnected=$('speaker-match').textContent;
+    handle({event:'board.connection',channel:'control',epoch:99,ready:true});
+    vad('888');state.vad.epoch=98;refresh();const oldEpoch=$('speaker-match').textContent;
+    state.vad=null;
+    return {first,second,unknown,unmatched,expired,cleared,disconnected,oldEpoch};
+  })()""")
+  assert speaker['first']==['#ffce57','#78f2ba'] and speaker['second']==['#78f2ba','#ffce57'],speaker
+  assert all(c=='#78f2ba' for c in speaker['unmatched']+speaker['cleared']),speaker
+  assert '未匹配' in speaker['unknown'] and '过期' in speaker['expired'] and '中断' in speaker['disconnected'] and '过期' in speaker['oldEpoch'],speaker
   stale=await js("state.facesAt=performance.now()-600;draw();document.getElementById('face-count').textContent")
   assert '过期' in stale,stale
   await js("window.nativeFetch=window.fetch;window.commands=[];window.fetch=async (url,options)=>{if(options?.method==='POST'){window.commands.push(JSON.parse(options.body));return new Response('{\"accepted\":true}',{status:202,headers:{'Content-Type':'application/json'}});}return window.nativeFetch(url,options);};document.getElementById('tts-text').value='浏览器模拟命令，不向真实板子发送';document.getElementById('tts-text').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));")
@@ -67,7 +89,7 @@ async def main():
   mobile=await js('({width:innerWidth,scroll:document.documentElement.scrollWidth})');assert mobile['scroll']<=mobile['width'],mobile
   shot=await call('Page.captureScreenshot',{'format':'png','captureBeyondViewport':True});(args.output_dir / 'mobile.png').write_bytes(base64.b64decode(shot['data']))
   assert not errors,errors
-  print(json.dumps({'real_board':real,'synthetic_browser_checks':results,'synthetic_face_overlay':overlay,'stale_overlay_cleared':True,'mocked_commands':commands,'disconnect_clears_ui':disconnected,'mobile':mobile,'javascript_exceptions':len(errors)},ensure_ascii=False))
+  print(json.dumps({'real_board':real,'synthetic_browser_checks':results,'synthetic_face_overlay':overlay,'speaker_matching':speaker,'stale_overlay_cleared':True,'mocked_commands':commands,'disconnect_clears_ui':disconnected,'mobile':mobile,'javascript_exceptions':len(errors)},ensure_ascii=False))
  async with websockets.connect(browser_url,proxy=None) as browser:
   await browser.send(json.dumps({'id':2,'method':'Target.closeTarget','params':{'targetId':target}}))
   await browser.recv()
