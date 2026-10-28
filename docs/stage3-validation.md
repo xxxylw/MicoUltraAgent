@@ -114,3 +114,7 @@
 新增全部有效人脸 ID、最新 VAD faceId、VAD 原始状态和匹配结果；绿色检测框，黄色最近语音关联目标。按 faceId 与 track_id 精确匹配，且必须有新鲜、与图像同视频代次的人脸数据及当前控制代次 VAD。VAD 到达后最多显示 2 秒关联高亮；不解读未经核实的 VAD 状态值，不把高亮当成连续说话判断。无匹配、失效、断连或歧义时不选择人脸。刷新快照记录服务端当前单调时间和原 VAD 时间，防止刷新重新激活过期目标。该诊断匹配在网页实现，不新增正式 AgentRuntime 目标选择模块，不执行机械动作。
 
 验证：web_storage/web_panel 通过；隔离 Chrome 在真实 1432×1228 图像下通过模拟双脸 ID 777→888 切换、未知 ID、2 秒过期、断连、旧控制代次清除，ASR/命令原有检查和 390px 布局通过，JavaScript 异常为 0。真实 JPEG 与单脸数据正常；真实双人同时检测及轮流讲话的切换仍待现场确认。面板已重启加载新版本，用户刷新页面生效。
+
+## 2026-10-28：ADB 读取实际多人配置
+
+ADB 已迁移到 ~/Applications/platform-tools/adb，版本 37.0.1；网络设备 10.42.0.50:5555 已连接。本次只读，未修改板端或重启。当前固件实际路径为 /sdcard/AIUI/mmsp/cfg/mmsp.cfg，face.instance_count=1，配置为单人；这是仅一个有效框的重要配置证据，改为多人后的实际效果尚未验证。另有 face.face_out_ms=500、face.face_in_ms=500、cae.enable=true、vad.enable=true；不能仅据这些字段宣称独立唇动说话人判定通过。/sdcard/AIUI/cfg/aiui.cfg 的 wakeup_mode=mmsp，cam_clip_left/right=0.15、top/bottom=0.1、cam_rotate=0。多人下一步先备份配置，再仅调整实例数并按当前固件方式重启验证，避免同时改裁剪混淆效果。
