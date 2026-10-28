@@ -224,3 +224,7 @@ web_storage 与 web_panel 测试通过，覆盖按字节/条数淘汰、文件�
 ### 2026-10-28：更新唤醒回复规则
 
 按用户最新要求，“你好/Hi/Hello＋名字或别名”的 Final 不再只等待问题，而是携带系统 prompt 请求模型生成招呼；整句后半段仍不作为新问题。招呼播报结束后才开始等待提问。已修复 Agent 请求的 system 消息数组误插入问题，真实百炼完整 Agent 链路已验证收到招呼；物理播放与中断恢复继续单独验收。见[阶段四记录](stage4-validation.md)。
+
+### 上下文与工具后续设计
+
+[上下文与工具设计](context-and-tools-design.md)记录稳定 prompt、可信时间/设备快照、原生 Function Calling、有界执行循环及语音输出阶段隔离的建议。方案尚未实施，不将配置示例当作当前已支持字段。沿用 ModelClient/AgentRuntime，只增加工具值结构和函数，不增加一套运行框架。
