@@ -95,6 +95,15 @@ async def main():
   })()""")
   assert model['partial']=='第一段<img src=x onerror=alert(1)>' and model['escaped'],model
   assert model['cancelled']==model['partial'] and model['badge']=='已停止' and model['notice'] and model['count']==1,model
+  layout=await js("""(()=>{
+    const user=document.querySelector('.message.user:not(.manual)'),assistant=document.querySelector('.message.assistant');
+    return {userSide:getComputedStyle(user).alignSelf,assistantSide:getComputedStyle(assistant).alignSelf,userRight:user.getBoundingClientRect().right,assistantRight:assistant.getBoundingClientRect().right,userAvatar:user.dataset.avatar,assistantAvatar:assistant.dataset.avatar};
+  })()""")
+  assert layout['userSide']=='flex-end' and layout['assistantSide']=='flex-start' and layout['userRight']>layout['assistantRight'],layout
+  assert layout['userAvatar']=='我' and layout['assistantAvatar']=='M',layout
+  shot=await call('Page.captureScreenshot',{'format':'png','captureBeyondViewport':True})
+  (args.output_dir / 'synthetic-chat-layout.png').write_bytes(base64.b64decode(shot['data']))
+
   restored=await js("""(()=>{
     handle({event:'web.snapshot',alive:true,connections:{control:{event:'board.connection',channel:'control',epoch:99,ready:true}},history:[{event:'model.done',turn_id:903,text:'刷新恢复测试'}],agent:{event:'agent.state',turn_id:903,name:'MICO',phase:'idle',reason:'answer_completed',enabled:true,playback:'idle',requires_idle_confirmation:false},model:{turn_id:903,text:'刷新恢复测试',done:true},server_now_ms:1});
     const node=state.messageNodes.get('model/903');
@@ -110,7 +119,7 @@ async def main():
   mobile=await js('({width:innerWidth,scroll:document.documentElement.scrollWidth})');assert mobile['scroll']<=mobile['width'],mobile
   shot=await call('Page.captureScreenshot',{'format':'png','captureBeyondViewport':True});(args.output_dir / 'mobile.png').write_bytes(base64.b64decode(shot['data']))
   assert not errors,errors
-  print(json.dumps({'real_board':real,'synthetic_browser_checks':results,'synthetic_face_overlay':overlay,'speaker_matching':speaker,'streaming_model_ui':model,'restored_dialogue':restored,'stale_overlay_cleared':True,'mocked_commands':commands,'disconnect_clears_ui':disconnected,'mobile':mobile,'javascript_exceptions':len(errors)},ensure_ascii=False))
+  print(json.dumps({'real_board':real,'synthetic_browser_checks':results,'synthetic_face_overlay':overlay,'speaker_matching':speaker,'streaming_model_ui':model,'chat_bubble_layout':layout,'restored_dialogue':restored,'stale_overlay_cleared':True,'mocked_commands':commands,'disconnect_clears_ui':disconnected,'mobile':mobile,'javascript_exceptions':len(errors)},ensure_ascii=False))
  async with websockets.connect(browser_url,proxy=None) as browser:
   await browser.send(json.dumps({'id':2,'method':'Target.closeTarget','params':{'targetId':target}}))
   await browser.recv()

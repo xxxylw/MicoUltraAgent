@@ -27,7 +27,7 @@ function message(text,label,badge,key,manual=false,event={},update=false){
     return item;
   }
   state.messageKeys.add(key);$('conversation-empty').hidden=true;
-  item=document.createElement('div');item.className='message'+(manual?' manual':'');item.dataset.key=key;
+  item=document.createElement('div');item.className='message user'+(manual?' manual':'');item.dataset.key=key;item.dataset.avatar=manual?'测':'我';
   const head=document.createElement('div');head.className='message-head';
   const name=document.createElement('b');name.textContent=label;
   const stamp=document.createElement('span');stamp.textContent=timeLabel(event);
@@ -40,7 +40,7 @@ function message(text,label,badge,key,manual=false,event={},update=false){
 }
 function modelMessage(e,text,badge){
   const item=message(text,state.agent?.name||state.agentName,badge,`model/${e.turn_id}`,false,e,true);
-  item.classList.add('assistant');item.dataset.turn=String(e.turn_id);
+  item.classList.remove('user');item.classList.add('assistant');item.dataset.avatar=Array.from(state.agent?.name||state.agentName)[0]||'M';item.dataset.turn=String(e.turn_id);
   $('messages').scrollTop=$('messages').scrollHeight;
   return item;
 }
@@ -103,6 +103,8 @@ function handle(e){
     const badges={wake:'唤醒',interrupt:'唤醒 · 打断旧回答',question:'已提交问题',ignored_busy:'未处理 · 正在回答',ignored_asleep:'未唤醒 · 仅记录'};
     const item=message(e.text,'你',badges[e.kind]||'已识别',`${e.epoch}/${e.session_id}/${e.stream_id}`,false,e,true);
     item.classList.toggle('ignored',e.kind.startsWith('ignored'));
+    if(e.kind==='ignored_asleep')$('dialogue-help').textContent=`尚未识别到完整唤醒短语，请先说“你好 ${state.agentName}”，再另说问题。`;
+    if(e.kind==='ignored_busy')$('dialogue-help').textContent=`正在回答中；说“你好 ${state.agentName}”可以打断。`;
     return;
   }
   if(e.event==='model.delta'){
