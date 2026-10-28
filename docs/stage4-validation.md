@@ -37,3 +37,9 @@
 - [地域与接入域名](https://help.aliyun.com/zh/model-studio/beijing-access-information)：Base URL/API Key/模型地域匹配；地址使用用户控制台提供的真实值。
 
 本次结果：CMake/GCC 12 构建通过，全套 CTest 9/9 通过；最终空回答处理修改后，受影响的 aiui_protocol、cli_contract、web_panel、agent_dialogue 4/4 再次通过，其中 agent_dialogue 包含 6 个 HTTPS/对话用例。隔离 Chrome 确认真实 1432×1228 JPEG、模拟双脸匹配、流式文字展示/转义、取消后的旧轮次屏蔽、原有手动命令和断连行为均通过；390px 无横向溢出，JavaScript 异常为 0。新版面板已运行，实际配置 llm.enabled=false、asr.text_idle_ms=700，未请求真实百炼或自动播报。
+
+## 2026-10-28：真实百炼连通测试
+
+用户填写 config/local.json 的密钥并选择 qwen3.8-flash 后，通过链接现有 micoultra_core 的临时 C++ 程序直接调用 ModelClient。首次失败为 model_tls_failed：base_url 仍是 YOUR_WORKSPACE 示例域名，独立无鉴权 TLS 探测确认主机名不匹配，未关闭证书校验。仅将本地 base_url 改为官方支持的 https://dashscope.aliyuncs.com/compatible-mode/v1，保留用户模型和密钥后重试成功。
+
+测试输入为一句简短 API 连通确认，返回“已收到 MICOUltra 的 API 连通测试。”；收到 3 个非空正文增量，首个正文约 1347ms，完整结束约 1501ms。该数据是一次请求的软件时间样本，不是延迟基线或声学测量。未连接板端、未触发 TTS。真实 C++ HTTPS/SSE 百炼链路本次通过，语音问答与分句播报仍待实机；运行中的面板不热加载配置，需重启才读取新模型配置。密钥未输出或提交。
