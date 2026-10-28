@@ -48,7 +48,7 @@ void read_config(const std::string& path, Config& config) {
         throw std::invalid_argument("invalid JSON config");
     }
     // Reject unknown keys before reading each config section.
-    require_keys(data, {"board", "video", "timeouts", "logging"}, "config");
+    require_keys(data, {"board", "video", "timeouts", "logging", "asr", "agent", "llm"}, "config");
     try {
         if (data.contains("board")) {
             const auto& board = data.at("board");
@@ -79,6 +79,29 @@ void read_config(const std::string& path, Config& config) {
                                                  "timeouts.ack_ms", 1, 60000);
             }
         }
+        if (data.contains("asr")) {
+            const auto& value = data.at("asr");
+            require_keys(value, {"text_idle_ms"}, "asr");
+            if (value.contains("text_idle_ms")) config.asr_text_idle_ms = integer(value.at("text_idle_ms").dump(), "asr.text_idle_ms", 100, 5000);
+        }
+        if (data.contains("agent")) {
+            const auto& value = data.at("agent");
+            require_keys(value, {"name", "wake_timeout_ms", "system_prompt"}, "agent");
+            if (value.contains("name")) config.agent_name = value.at("name").get<std::string>();
+            if (value.contains("system_prompt")) config.system_prompt = value.at("system_prompt").get<std::string>();
+            if (value.contains("wake_timeout_ms")) config.wake_timeout_ms = integer(value.at("wake_timeout_ms").dump(), "agent.wake_timeout_ms", 1000, 120000);
+        }
+        if (data.contains("llm")) {
+            const auto& value = data.at("llm");
+            require_keys(value, {"enabled", "provider", "base_url", "model", "api_key", "ca_file", "timeout_ms"}, "llm");
+            if (value.contains("enabled")) config.llm_enabled = value.at("enabled").get<bool>();
+            if (value.contains("provider")) config.llm_provider = value.at("provider").get<std::string>();
+            if (value.contains("base_url")) config.llm_base_url = value.at("base_url").get<std::string>();
+            if (value.contains("model")) config.llm_model = value.at("model").get<std::string>();
+            if (value.contains("api_key")) config.llm_api_key = value.at("api_key").get<std::string>();
+            if (value.contains("ca_file")) config.llm_ca_file = value.at("ca_file").get<std::string>();
+            if (value.contains("timeout_ms")) config.llm_timeout_ms = integer(value.at("timeout_ms").dump(), "llm.timeout_ms", 1000, 180000);
+        }
         if (data.contains("logging")) {
             const auto& logging = data.at("logging");
             require_keys(logging, {"level"}, "logging");
@@ -98,6 +121,15 @@ void validate(const Config& config) {
     }
     if (config.receive_images && !config.faces_enabled)
         throw std::invalid_argument("video.receive_images requires video.enabled");
+    if (config.agent_name.empty() || config.agent_name.size() > 64 || config.system_prompt.size() > 16000)
+        throw std::invalid_argument("invalid agent name or prompt length");
+    if (config.llm_provider != "bailian" && config.llm_provider != "openai_compatible")
+        throw std::invalid_argument("unsupported llm.provider");
+    if (config.llm_api_key.size() > 4096 || config.llm_api_key.find_first_of("\r\n") != std::string::npos)
+        throw std::invalid_argument("invalid llm.api_key");
+    if (config.llm_enabled && (config.llm_api_key.empty() || config.llm_model.empty() ||
+        !config.llm_base_url.starts_with("https://") || config.llm_base_url.find_first_of("\r\n?#@{}") != std::string::npos))
+        throw std::invalid_argument("enabled LLM requires HTTPS base_url, model and api_key");
     const std::vector<std::string> levels{"trace", "debug", "info", "warn", "error", "critical", "off"};
     if (std::find(levels.begin(), levels.end(), config.log_level) == levels.end()) {
         throw std::invalid_argument("logging.level must be trace/debug/info/warn/error/critical/off");
@@ -179,7 +211,12 @@ nlohmann::json describe(const Config& config) {
     return {{"board", {{"host", config.board_host}, {"port", config.board_port}}},
             {"timeouts", {{"connect_ms", config.connect_timeout_ms}, {"ack_ms", config.ack_timeout_ms}}},
             {"video", {{"port", config.video_port}, {"enabled", config.faces_enabled}, {"receive_images", config.receive_images}}},
-            {"logging", {{"level", config.log_level}}}};
+            {"logging", {{"level", config.log_level}}},
+            {"asr", {{"text_idle_ms", config.asr_text_idle_ms}}},
+            {"agent", {{"name", config.agent_name}, {"wake_timeout_ms", config.wake_timeout_ms}}},
+            {"llm", {{"enabled", config.llm_enabled}, {"provider", config.llm_provider},
+                {"model", config.llm_model}, {"api_key_configured", !config.llm_api_key.empty()},
+                {"timeout_ms", config.llm_timeout_ms}}}};
 }
 
 std::string usage() {

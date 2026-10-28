@@ -9,7 +9,7 @@ namespace flexiv::micoultra {
 class AiuiClient::Impl {
   public:
     Impl(boost::asio::io_context& io, Config config, EventHandler handler)
-        : config_(std::move(config)), handler_(std::move(handler)), asr_timer_(io) {
+        : config_(std::move(config)), handler_(std::move(handler)), assembler_(config_.asr_text_idle_ms), asr_timer_(io) {
         auto state = [this](ConnectionEvent event) {
             if (event.channel == "control") { asr_timer_.cancel(); assembler_.Reset(); }
             else { width_ = height_ = 0; format_ = -1; }
@@ -57,6 +57,7 @@ class AiuiClient::Impl {
                 } else if (type == "aiui_event") {
                     const auto& content = data.at("content");
                     const auto event = content.at("eventType").get<int>();
+                    if (event == 15) emit(PlaybackEvent{epoch, content.value("arg1", 0)});
                     if (event != 1) {
                         emit(Diagnostic{"board.event", {{"event_type", event}, {"epoch", epoch},
                             {"arg1", content.value("arg1", 0)}, {"arg2", content.value("arg2", 0)}}});

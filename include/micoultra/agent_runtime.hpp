@@ -1,0 +1,52 @@
+#pragma once
+
+#include <deque>
+#include <functional>
+#include <utility>
+#include <boost/asio.hpp>
+#include "micoultra/aiui_client.hpp"
+#include "micoultra/model_client.hpp"
+
+namespace flexiv::micoultra {
+
+/// Dialogue and sentence playback on the shared I/O executor, never on the web server.
+class AgentRuntime {
+  public:
+    using Sink = std::function<void(const char*, nlohmann::json)>;
+    AgentRuntime(boost::asio::io_context& io, const Config& config, AiuiClient& board,
+                 ModelClient& model, Sink sink);
+    /// Accept copied events after dispatcher delivery, not inside a nested dispatch.
+    void OnAsr(const AsrResult& event);
+    void OnConnection(const ConnectionEvent& event);
+    void OnPlayback(const PlaybackEvent& event);
+    void OnTts(const TtsEvent& event);
+    /// Manual speech cancels dialogue; confirm_idle is an operator observation, not an ACK.
+    nlohmann::json Command(const std::string& action, const std::string& text);
+    /// Cancel timers, model and old turns before releasing the I/O work guard.
+    void Stop();
+  private:
+    void Cancel(bool stop_audio);
+    void Emit(const std::string& phase, const std::string& reason = "");
+    void ModelResult(std::uint64_t turn, const std::string& phase, const std::string& text);
+    void Split(bool final);
+    void Pump();
+    void PlaybackUnknown(const std::string& reason);
+    void WaitForQuestion();
+    bool Wake(const std::string& text) const;
+
+    boost::asio::io_context& io_;
+    Config config_;
+    AiuiClient& board_;
+    ModelClient& model_;
+    Sink sink_;
+    boost::asio::steady_timer wake_timer_, playback_timer_;
+    std::uint64_t turn_ = 0, epoch_ = 0, play_serial_ = 0;
+    bool connected_ = false, stopped_ = false, waiting_ = false, generating_ = false;
+    bool idle_ = false, submitted_ = false, began_ = false, done_ = false;
+    bool fence_ = false;
+    std::string buffer_, answer_, question_, phase_ = "idle";
+    std::deque<std::string> queue_;
+    nlohmann::json history_ = nlohmann::json::array();
+};
+
+}  // namespace flexiv::micoultra

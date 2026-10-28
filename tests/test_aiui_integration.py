@@ -221,7 +221,7 @@ class IntegrationTests(unittest.TestCase):
                 conn.sendall(iat(100, 1, 'Hello'))
                 time.sleep(0.2)
                 conn.sendall(iat(101, 2, ' world'))
-                time.sleep(0.7)
+                time.sleep(0.85)
                 conn.sendall(iat(102, 3, ' late') + iat(103, 4, '', final=True))
                 conn.sendall(iat(104, 1, 'Next', final=True, sid='next'))
                 while not self.stop.is_set():
@@ -234,7 +234,7 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual([e['text'] for e in finals], ['Hello world', 'Next'])
         self.assertEqual([e['final_reason'] for e in finals], ['text_idle_timeout', 'board_ls'])
         partial = [e for e in events if e['event'] == 'asr.partial'][-1]
-        self.assertGreaterEqual(finals[0]['elapsed_ms'] - partial['elapsed_ms'], 499)
+        self.assertGreaterEqual(finals[0]['elapsed_ms'] - partial['elapsed_ms'], 699)
         self.assertLess(finals[0]['elapsed_ms'], finals[1]['elapsed_ms'])
 
     def test_images_enabled(self):

@@ -56,6 +56,8 @@ class Bridge:
         self.connections = {}
         self.latest_faces = None
         self.latest_asr = None
+        self.latest_agent = None
+        self.latest_model = None
         self.latest_vad = None
         self.frame = None
         self.sequence = 0
@@ -97,6 +99,17 @@ class Bridge:
                     self.latest_vad = None
             elif name == 'faces.frame':
                 self.latest_faces = event
+            elif name == 'agent.state':
+                self.latest_agent = event
+                if event['phase'] in ('listening', 'error'):
+                    self.latest_model = None
+            elif name == 'model.delta':
+                if self.latest_model is None or self.latest_model['turn_id'] != event['turn_id']:
+                    self.latest_model = {'turn_id': event['turn_id'], 'text': '', 'done': False}
+                self.latest_model['text'] = (self.latest_model['text'] + event['text'])[-32768:]
+            elif name == 'model.done':
+                self.latest_model = {'turn_id': event['turn_id'], 'text': event['text'], 'done': True}
+                self.history.append(event, len(encoded))
             elif name == 'vad.event':
                 self.latest_vad = event
             elif name.startswith('asr.'):
@@ -113,6 +126,7 @@ class Bridge:
             return {'event': 'web.snapshot', 'sequence': self.sequence, 'alive': self.alive,
                     'connections': self.connections.copy(), 'faces': self.latest_faces,
                     'partial': self.latest_asr, 'history': list(self.history),
+                    'agent': self.latest_agent, 'model': self.latest_model,
                     'vad': self.latest_vad, 'server_now_ms': int(time.monotonic() * 1000),
                     'storage': {'runtime_log': self.log.stats(), 'event_log': self.event_log.stats(),
                                 'event_limit': self.events.maxlen, 'history_limit': self.history.maxlen,
@@ -169,7 +183,7 @@ class Bridge:
     def command(self, value):
         """Validate and submit once; a disconnected child never queues commands."""
         action = value.get('action')
-        if action not in ('speak', 'stop', 'marker'):
+        if action not in ('speak', 'stop', 'marker', 'confirm_idle'):
             raise ValueError('Unsupported action')
         text = value.get('text', '')
         if not isinstance(text, str) or len(text.encode()) > 16000:
@@ -305,9 +319,10 @@ def main():
     """Bind loopback before starting one C++ child; never auto-replay a command."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=8765)
-    parser.add_argument('--host', default='10.42.0.50', help='Board IP')
-    parser.add_argument('--board-port', type=int, default=19199)
-    parser.add_argument('--video-port', type=int, default=9090)
+    parser.add_argument('--config', type=Path, default=REPO / 'config/local.json')
+    parser.add_argument('--host', help='Override board IP from config')
+    parser.add_argument('--board-port', type=int)
+    parser.add_argument('--video-port', type=int)
     parser.add_argument('--executable', type=Path, default=REPO / 'build-gcc12/micoultra-agent')
     parser.add_argument('--offline', action='store_true')
     args = parser.parse_args()
@@ -316,8 +331,15 @@ def main():
     server.stopping = False
     log_path = REPO / 'logs' / 'stage3-web-runtime.jsonl'
     log_path.parent.mkdir(exist_ok=True)
-    command = [str(args.executable.resolve()), '--web-stdio', '--host', args.host,
-               '--port', str(args.board_port), '--video-port', str(args.video_port)]
+    command = [str(args.executable.resolve()), '--web-stdio']
+    if args.config.exists():
+        command += ['--config', str(args.config.resolve())]
+    elif args.config != REPO / 'config/local.json':
+        server.server_close()
+        parser.error('Config file does not exist')
+    for option, value in [('--host', args.host), ('--port', args.board_port), ('--video-port', args.video_port)]:
+        if value is not None:
+            command += [option, str(value)]
     if args.offline:
         command.append('--offline')
     bridge = Bridge(command, log_path)

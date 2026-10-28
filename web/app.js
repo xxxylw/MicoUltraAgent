@@ -1,13 +1,13 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const state = {control:false, web:false, faces:null, facesAt:0, imageUrl:null, imageAt:0,
-  imageEpoch:null, imageServerMs:0, imageSeq:0, vad:null, vadAt:0, controlEpoch:null,
+  modelTurn:null, agent:null, modelText:"", imageEpoch:null, imageServerMs:0, imageSeq:0, vad:null, vadAt:0, controlEpoch:null,
   messageKeys:new Set(), pending:new Map()};
 const camera=$('camera'), overlay=$('face-overlay');
 let frameController=null, lastEventAt=performance.now(), overlayKey='';
 const phaseNames={submitted:'已提交 · 等待反馈',stop_submitted:'停止指令已提交',synthesis_started:'合成开始',synthesis_ended:'合成结束 · 播放待确认'};
 function chip(id,text,good){$(id).textContent=text;$(id).className='chip '+(good?'good':'');}
-function controls(){ $('speak').disabled=$('stop').disabled=!(state.web&&state.control); }
+function controls(){ $('speak').disabled=$('stop').disabled=!(state.web&&state.control);$('confirm-idle').disabled=!(state.web&&state.control); }
 function setWeb(connected){state.web=connected;$('web-state').textContent=connected?'面板已连接':'面板连接中断';$('web-state').className='status '+(connected?'good':'bad');controls();}
 function clearCamera(){
   if(state.imageUrl)URL.revokeObjectURL(state.imageUrl);
@@ -37,6 +37,8 @@ function handle(e){
     for(const item of e.history)handle(item);
     if(e.partial)handle(e.partial);
     if(e.faces)handle(e.faces);
+    if(e.agent)handle(e.agent);
+    if(e.model){state.modelTurn=e.model.turn_id;state.modelText=e.model.text;$('model-text').textContent=e.model.text;$('model-state').textContent=e.model.done?'生成完成':'生成中';}
     if(e.vad){state.vad=e.vad;state.vadAt=performance.now()-Math.max(0,e.server_now_ms-e.vad.server_ms);}
     controls();return;
   }
@@ -50,11 +52,34 @@ function handle(e){
     if(e.channel==='faces'){chip('video-state',e.ready?'视觉 · 已连接':'视觉 · 未连接',e.ready);clearCamera();}
     controls();return;
   }
+  if(e.event==='agent.state'){
+    state.agent=e;
+    const names={idle:'等待唤醒',listening:'已唤醒 · 等待提问',thinking:'正在思考',speaking:'正在播报',error:'对话异常'};
+    $('agent-state').textContent=e.enabled?`${names[e.phase]||e.phase} · ${e.name}`:'对话未启用';
+    $('model-state').textContent=e.enabled?(e.requires_idle_confirmation?'播放未知 · 需确认空闲':names[e.phase]||e.phase):'模型未启用';
+    if(e.phase==='listening'||e.phase==='error'){state.modelTurn=null;state.modelText='';$('model-text').textContent=e.phase==='error'?e.reason:'等待下一句话';}
+    return;
+  }
+  if(e.event==='model.delta'){
+    if(state.agent&&e.turn_id!==state.agent.turn_id)return;
+    if(state.modelTurn!==e.turn_id){state.modelTurn=e.turn_id;state.modelText='';}
+    state.modelText=(state.modelText+e.text).slice(-32768);$('model-text').textContent=state.modelText;$('model-state').textContent='流式生成中';return;
+  }
+  if(e.event==='model.done'){
+    if(state.agent&&e.turn_id!==state.agent.turn_id)return;
+    state.modelText=e.text;$('model-text').textContent=e.text;$('model-state').textContent='生成完成';
+    message(e.text,'模型','LLM',`model/${e.turn_id}`,false,e);return;
+  }
+  if(e.event==='playback.event'){
+    const labels={1:'开始',2:'暂停',3:'恢复',4:'进度',5:'完成'};
+    if(e.status!==4)timeline(e,`播放器 · ${labels[e.status]||e.status}`);
+    return;
+  }
   if(e.event==='faces.frame'){state.faces=e;state.facesAt=performance.now();return;}
   if(e.event==='asr.partial'){$('partial').textContent=e.text||'—';$('asr-state').textContent='PARTIAL';return;}
   if(e.event==='asr.final'){
     $('partial').textContent='—';$('asr-state').textContent='本轮已结束';
-    message(e.text,'用户',e.final_reason==='text_idle_timeout'?'Final · 空闲 500ms':'Final · 板端结束',`${e.epoch}/${e.session_id}/${e.stream_id}`,false,e);return;
+    message(e.text,'用户',e.final_reason==='text_idle_timeout'?'Final · 文字空闲':'Final · 板端结束',`${e.epoch}/${e.session_id}/${e.stream_id}`,false,e);return;
   }
   if(e.event==='tts.event'){
     chip('tts-state',e.error?'合成错误 '+e.error:(phaseNames[e.phase]||e.phase),false);
@@ -62,7 +87,7 @@ function handle(e){
   }
   if(e.event==='web.command'){
     const pending=state.pending.get(e.request_id);state.pending.delete(e.request_id);
-    if(e.ok){$('command-feedback').textContent='设备客户端已提交命令 '+e.result.command_id;
+    if(e.ok){$('command-feedback').textContent=e.action==='confirm_idle'?'已确认播放空闲，请先唤醒，再单独提问':'设备客户端已提交命令 '+e.result.command_id;
       if(pending?.action==='speak')message(pending.text,'手动播报','测试文字',e.request_id,true,e);
     }else $('command-feedback').textContent=e.error||'命令失败';
     timeline(e,`命令 ${e.action||''} · ${e.ok?'已提交':'失败'}`);return;
@@ -116,6 +141,7 @@ $('tts-text').addEventListener('keydown',event=>{
   if(!$('speak').disabled)$('speak-form').requestSubmit();
 });
 $('stop').onclick=()=>command('stop');
+$('confirm-idle').onclick=()=>command('confirm_idle');
 document.querySelectorAll('[data-marker]').forEach(button=>button.onclick=()=>command('marker',button.dataset.marker));
 $('clear').onclick=()=>{document.querySelectorAll('.message').forEach(el=>el.remove());state.messageKeys.clear();$('conversation-empty').hidden=false;};
 function svgElement(name,attrs,text){

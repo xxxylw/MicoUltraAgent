@@ -1,6 +1,34 @@
 {
-  "board": {"host": "10.42.0.50", "port": 19199},
-  "video": {"port": 9090, "enabled": true, "receive_images": false},
-  "timeouts": {"connect_ms": 3000, "ack_ms": 300},
-  "logging": {"level": "info"}
+  "board": {
+    "host": "10.42.0.50",
+    "port": 19199
+  },
+  "video": {
+    "port": 9090,
+    "enabled": true,
+    "receive_images": false
+  },
+  "timeouts": {
+    "connect_ms": 3000,
+    "ack_ms": 300
+  },
+  "logging": {
+    "level": "info"
+  },
+  "asr": {
+    "text_idle_ms": 700
+  },
+  "agent": {
+    "name": "MICO",
+    "wake_timeout_ms": 15000,
+    "system_prompt": "You are a helpful robot assistant. Reply briefly in the user's language. Do not output tools, JSON or Markdown."
+  },
+  "llm": {
+    "enabled": false,
+    "provider": "bailian",
+    "base_url": "https://YOUR_WORKSPACE.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+    "model": "qwen-plus",
+    "api_key": "",
+    "timeout_ms": 60000
+  }
 }

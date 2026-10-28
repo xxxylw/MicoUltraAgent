@@ -80,6 +80,18 @@ async def main():
   assert await js("document.getElementById('tts-text').value===''")
   await js("document.getElementById('stop').click()")
   commands=await js('window.commands.map(c=>c.action)');assert commands==['speak','stop'],commands
+  model=await js("""(()=>{
+    handle({event:'agent.state',turn_id:901,phase:'thinking',name:'MICO',enabled:true,requires_idle_confirmation:false});
+    handle({event:'model.delta',turn_id:901,text:'第一段'});
+    handle({event:'model.delta',turn_id:900,text:'旧轮次不显示'});
+    handle({event:'model.delta',turn_id:901,text:'<img src=x onerror=alert(1)>'});
+    const partial=$('model-text').textContent,escaped=$('model-text').querySelector('img')===null;
+    handle({event:'agent.state',turn_id:902,phase:'listening',name:'MICO',enabled:true,requires_idle_confirmation:true});
+    handle({event:'model.done',turn_id:901,text:'取消后不得恢复'});
+    return {partial,escaped,cancelled:$('model-text').textContent,state:$('model-state').textContent};
+  })()""")
+  assert model['partial']=='第一段<img src=x onerror=alert(1)>' and model['escaped'],model
+  assert model['cancelled']=='等待下一句话' and '未知' in model['state'],model
   await js("handle({event:'web.disconnected'})")
   disconnected=await js("document.getElementById('speak').disabled&&document.getElementById('stop').disabled&&document.getElementById('camera-empty').hidden===false")
   assert disconnected
@@ -89,7 +101,7 @@ async def main():
   mobile=await js('({width:innerWidth,scroll:document.documentElement.scrollWidth})');assert mobile['scroll']<=mobile['width'],mobile
   shot=await call('Page.captureScreenshot',{'format':'png','captureBeyondViewport':True});(args.output_dir / 'mobile.png').write_bytes(base64.b64decode(shot['data']))
   assert not errors,errors
-  print(json.dumps({'real_board':real,'synthetic_browser_checks':results,'synthetic_face_overlay':overlay,'speaker_matching':speaker,'stale_overlay_cleared':True,'mocked_commands':commands,'disconnect_clears_ui':disconnected,'mobile':mobile,'javascript_exceptions':len(errors)},ensure_ascii=False))
+  print(json.dumps({'real_board':real,'synthetic_browser_checks':results,'synthetic_face_overlay':overlay,'speaker_matching':speaker,'streaming_model_ui':model,'stale_overlay_cleared':True,'mocked_commands':commands,'disconnect_clears_ui':disconnected,'mobile':mobile,'javascript_exceptions':len(errors)},ensure_ascii=False))
  async with websockets.connect(browser_url,proxy=None) as browser:
   await browser.send(json.dumps({'id':2,'method':'Target.closeTarget','params':{'targetId':target}}))
   await browser.recv()

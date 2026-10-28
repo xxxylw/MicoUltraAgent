@@ -42,6 +42,24 @@ class CliTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(json.loads(result.stdout)['video']['receive_images'])
 
+    def test_unified_model_config_and_redaction(self):
+        """Keep secrets out of effective config and require HTTPS for enabled models."""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'config.json'
+            value = {'agent': {'name': '小米'}, 'asr': {'text_idle_ms': 700},
+                     'llm': {'enabled': True, 'base_url': 'https://localhost/v1',
+                             'model': 'test', 'api_key': 'private-secret'}}
+            path.write_text(json.dumps(value))
+            result = self.invoke('--config', str(path), '--check-config')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn('private-secret', result.stdout + result.stderr)
+            self.assertEqual(json.loads(result.stdout)['asr']['text_idle_ms'], 700)
+            value['llm']['base_url'] = 'http://localhost/v1'
+            path.write_text(json.dumps(value))
+            result = self.invoke('--config', str(path), '--check-config')
+            self.assertEqual(result.returncode, 2)
+            self.assertNotIn('private-secret', result.stdout + result.stderr)
+
     def test_invalid_cli(self):
         """Check invalid options return exit code 2."""
         for args in [('--port', '65536'), ('--port', '-1'), ('--port', '2x'),

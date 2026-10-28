@@ -29,8 +29,8 @@ C++20、CMake、Boost.Asio、nlohmann/json、zlib、spdlog，依赖版本由构�
 | Runtime | 应用入口的组合与生命周期：读取配置、创建模块、启动与关闭 | 已有 run() 组合逻辑，暂不要求 Runtime 类 |
 | IoContextRunner | 拥有一份 io_context 和专用 I/O 线程，管理工作守卫、join 与异常传递 | 已实现 |
 | AiuiClient | 连接讯飞板，收发 ASR/TTS 与人脸数据，向业务输出类型化事件 | 已实现，实机验收见阶段二记录 |
-| ModelClient | 模型 HTTP/SSE、流式文本及完整工具请求，支持超时与取消 | 待阶段四实现 |
-| AgentRuntime | 统一交互流程：上下文、工具调度、动作确认、短句队列、目标选择和表情决策 | 待阶段四起实现 |
+| ModelClient | 模型 HTTP/SSE、流式文本，支持超时与取消 | 已实现 HTTPS/OpenAI 兼容流式文本；工具请求尚不支持 |
+| AgentRuntime | 统一交互流程：上下文、工具调度、动作确认、短句队列、目标选择和表情决策 | 已实现唤醒、轮次、历史、取消、短句队列与播放状态；工具/正式目标选择/RK 待实现 |
 | KnowledgeBase | 管理本地资料、索引与检索，返回片段和来源 | 待阶段五实现，保留独立模块 |
 | RobotExecutor | 头部及 Flexiv 实机访问，执行/停止/监控，并返回真实状态 | 待阶段六实现 |
 | DisplayClient | 向 RK 显示程序发送语义状态、处理重连快照和显示健康 | 待阶段四起实现 |
@@ -190,3 +190,11 @@ VAD 事件到达不是物理说话结束，ACK/合成开始不是起播；没有
 ## 播放器反馈研究补充（2026-10-27）
 
 当前 socket 已返回 EVENT_TTS=15，官方常量与实机证实 BEGIN=1、COMPLETED=5 的正常播放路径。代码目前把它记成通用 Diagnostic，尚未维护播放器状态。stop 的本轮实测只有 ACK、4 秒内无完成，不能把停止或合成结束当作自然播放完成。后续 AgentRuntime 内的队列单飞调度可消费专门播放事件，初始化/重连为 unknown，并明确无请求 ID 回调的归属限制。证据见 [播放器反馈核查](aiui-playback-research.md)。
+
+## 2026-10-28：阶段四最小实现
+
+ModelClient 内部单个 Request 拥有 resolver、TLS stream、HTTP parser、SSE 缓冲及绝对截止时间。所有回调在共享 executor 上运行；Cancel 关闭底层 socket 并抑制旧请求回调，无阻塞模型线程。HTTP 使用 Beast，TLS 使用 OpenSSL，验证信任链和主机名，不跟随重定向，不回显错误响应体或 Authorization。当前 provider=bailian/openai_compatible 共用 OpenAI 兼容协议；以后非兼容协议在 ModelClient 内适配，不扩散到 AgentRuntime。
+
+Runtime 订阅 ASR/连接/播放器/TTS 后 post 交给 AgentRuntime，避免在 dispatcher 回调内同步 Speak 导致嵌套派发。AgentRuntime 的模型文字、状态和完成结果经 Diagnostic 复用原日志/IPC 通路，Python 仅保留快照并展示。停止先取消 AgentRuntime，再停止板端与 bridge，最后排空 I/O 回调。
+
+用户指定只用 Final 中的唤醒短语打断，VAD 和 Partial 不触发取消。短句队列和 wake timer 留在 AgentRuntime，不额外增加控制类。初始化、stop 和无法归属的播放状态保留 unknown，人工确认入口仅为联调降级，详见[阶段四记录](stage4-validation.md)。

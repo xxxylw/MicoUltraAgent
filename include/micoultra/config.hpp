@@ -18,6 +18,18 @@ struct Config {
     int connect_timeout_ms = 3000;
     int ack_timeout_ms = 300;
     std::string log_level = "info";
+    int asr_text_idle_ms = 700;
+    std::string agent_name = "MICO";
+    int wake_timeout_ms = 15000;
+    bool llm_enabled = false;
+    std::string llm_provider = "bailian";
+    std::string llm_base_url;
+    std::string llm_model = "qwen-plus";
+    std::string llm_api_key;
+    std::string llm_ca_file;
+    int llm_timeout_ms = 60000;
+    std::string system_prompt = "You are a helpful robot assistant. Reply briefly in the user's language. Do not output tools, JSON or Markdown.";
+
 };
 
 struct Options {

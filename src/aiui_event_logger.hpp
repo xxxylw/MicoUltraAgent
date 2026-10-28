@@ -26,6 +26,7 @@ class AiuiEventLogger {
     void Log(const FaceFrame& event);
     void Log(const ImageFrame& event);
     void Log(const TtsEvent& event);
+    void Log(const PlaybackEvent& value);
     void Log(const VadEvent& event);
     void Log(const Diagnostic& event);
     Sink sink_;

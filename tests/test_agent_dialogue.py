@@ -1,0 +1,258 @@
+"""Real C++ dialogue against local TLS/SSE and binary board fixtures; no cloud or motion."""
+import http.server
+import json
+from pathlib import Path
+import ssl
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+EXECUTABLE = str(Path(sys.argv.pop(1)).resolve())
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'web'))
+import server as panel
+sys.argv.append(EXECUTABLE)
+import test_aiui_integration as wire
+
+
+class DialogueBoard(wire.Board):
+    def __init__(self):
+        self.control_socket = None
+        self.send_lock = threading.Lock()
+        self.ident = 100
+        super().__init__()
+
+    def send(self, value):
+        """Serialize test events independently of incoming command ACKs."""
+        with self.send_lock:
+            self.ident += 1
+            self.control_socket.sendall(wire.event(self.ident, value))
+
+    def say(self, text, final=True):
+        """Use a new ASR session for each test utterance."""
+        with self.send_lock:
+            self.ident += 1
+            self.control_socket.sendall(wire.iat(self.ident, 1, text, final, sid=f'test-{self.ident}'))
+
+    def player(self, status):
+        self.send({'type': 'aiui_event', 'content': {'eventType': 15, 'arg1': status}})
+
+    def control(self, conn, generation):
+        self.control_socket = conn
+        while not self.stop.is_set():
+            try:
+                kind, ident, payload = wire.receive(conn)
+            except wire.socket.timeout:
+                continue
+            if kind == 255:
+                continue
+            with self.send_lock:
+                conn.sendall(wire.frame(255, ident, wire.ACK))
+            if kind == 5:
+                value = json.loads(payload)
+                self.commands.append(value['content'])
+                if value['content']['action'] == 'start':
+                    self.player(1)
+
+
+class ModelHandler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_POST(self):
+        """Send UTF-8 and SSE delimiters across many arbitrary TLS writes."""
+        value = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        self.server.requests.append((self.path, self.headers.get('Authorization'), value))
+        mode = self.server.mode
+        if mode == 'stall':
+            self.server.release.wait(3)
+        if mode == 'http_error':
+            self.send_response(401)
+            self.end_headers()
+            self.wfile.write(b'private-secret must never be logged')
+            return
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/event-stream')
+        self.end_headers()
+        try:
+            self.wfile.write(b': keepalive\r\n\r\n')
+            for index, text in enumerate(['第一句。', '第二句。']):
+                body = {'choices': [{'index': 0, 'delta': {'content': text}, 'finish_reason': None}]}
+                encoded = ('data: ' + json.dumps(body, ensure_ascii=False) + '\r\n\r\n').encode()
+                for start in range(0, len(encoded), 7):
+                    self.wfile.write(encoded[start:start + 7])
+                    self.wfile.flush()
+                if mode == 'slow' and index == 0:
+                    self.server.release.wait(3)
+                else:
+                    time.sleep(.15)
+            if mode == 'truncated':
+                return
+            end = {'choices': [{'delta': {}, 'finish_reason': 'stop', 'index': 0}]}
+            self.wfile.write(('data: ' + json.dumps(end) + '\n\ndata: {"choices":[],"usage":{}}\n\ndata: [DONE]\n\n').encode())
+            self.wfile.flush()
+        except (BrokenPipeError, ConnectionError, ssl.SSLError):
+            pass
+
+
+class DialogueTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.root = Path(cls.temp.name)
+        cls.cert = cls.root / 'cert.pem'
+        cls.key = cls.root / 'key.pem'
+        subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes',
+                        '-keyout', str(cls.key), '-out', str(cls.cert), '-days', '1',
+                        '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost'],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    def setUp(self):
+        self.board = DialogueBoard()
+        self.http = http.server.ThreadingHTTPServer(('127.0.0.1', 0), ModelHandler)
+        self.http.daemon_threads = True
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.load_cert_chain(self.cert, self.key)
+        self.http.socket = tls.wrap_socket(self.http.socket, server_side=True)
+        self.http.requests = []
+        self.http.mode = 'normal'
+        self.http.release = threading.Event()
+        self.thread = threading.Thread(target=self.http.serve_forever, daemon=True)
+        self.thread.start()
+        config = {'board': {'host': '127.0.0.1', 'port': self.board.sockets[0].getsockname()[1]},
+                  'video': {'port': self.board.sockets[1].getsockname()[1]},
+                  'agent': {'name': 'MICO', 'wake_timeout_ms': 1000},
+                  'llm': {'enabled': True, 'provider': 'bailian', 'model': 'fixture',
+                          'api_key': 'private-secret', 'ca_file': str(self.cert), 'timeout_ms': 1000,
+                          'base_url': f'https://localhost:{self.http.server_port}/v1'}}
+        self.config = config
+        path = self.root / 'config.json'
+        path.write_text(json.dumps(config))
+        self.bridge = panel.Bridge([EXECUTABLE, '--web-stdio', '--config', str(path)], self.root / 'runtime.jsonl')
+        self.wait(lambda: self.bridge.connections.get('control', {}).get('ready'))
+        self.wait(lambda: self.bridge.latest_agent is not None)
+        self.bridge.command({'action': 'confirm_idle'})
+        self.wait(lambda: self.bridge.latest_agent['reason'] == 'operator_confirmed_idle')
+
+    def tearDown(self):
+        self.http.release.set()
+        self.bridge.close()
+        self.board.close()
+        self.http.shutdown()
+        self.http.server_close()
+        self.thread.join(timeout=2)
+
+    def wait(self, check, seconds=4):
+        until = time.monotonic() + seconds
+        while time.monotonic() < until:
+            if check():
+                return
+            time.sleep(.01)
+        self.fail('Timed out; last agent state: ' + repr(self.bridge.latest_agent))
+
+    def starts(self):
+        return [c['text'] for c in self.board.commands if c['action'] == 'start']
+
+    def ask(self):
+        self.board.say('HELLO, mico! 后面这段必须忽略')
+        self.wait(lambda: self.bridge.latest_agent['phase'] == 'listening')
+        self.assertFalse(self.http.requests)
+        self.board.say('介绍一下自己')
+
+    def test_streaming_sentences_are_serial(self):
+        """Start the first sentence before model completion, and wait for playback to advance."""
+        self.http.mode = 'slow'
+        self.ask()
+        self.wait(lambda: self.starts() == ['第一句。'])
+        self.assertFalse(self.bridge.latest_model['done'])
+        self.http.release.set()
+        self.wait(lambda: self.bridge.latest_model['done'])
+        self.assertEqual(self.starts(), ['第一句。'])
+        self.board.player(5)
+        self.wait(lambda: self.starts() == ['第一句。', '第二句。'])
+        self.board.player(5)
+        self.wait(lambda: self.bridge.latest_agent['reason'] == 'answer_completed')
+        path, auth, request = self.http.requests[0]
+        self.assertEqual(path, '/v1/chat/completions')
+        self.assertEqual(auth, 'Bearer private-secret')
+        self.assertTrue(request['stream'])
+        self.assertEqual(request['messages'][-1]['content'], '介绍一下自己')
+        self.assertNotIn('后面', json.dumps(request, ensure_ascii=False))
+
+    def test_only_final_wake_interrupts_and_late_playback_cannot_resume(self):
+        """Partial and ordinary Finals do not interrupt; wake Final fences all old speech."""
+        self.http.mode = 'slow'
+        self.ask()
+        self.wait(lambda: len(self.starts()) == 1)
+        turn = self.bridge.latest_agent['turn_id']
+        self.board.say('你好MICO', final=False)
+        self.board.say('普通旁人讲话')
+        time.sleep(.1)
+        self.assertEqual(self.bridge.latest_agent['turn_id'], turn)
+        self.assertFalse(any(c['action'] == 'stop' for c in self.board.commands))
+        self.board.say('你好 MICO，忽略后面')
+        self.wait(lambda: self.bridge.latest_agent['phase'] == 'listening')
+        self.wait(lambda: any(c['action'] == 'stop' for c in self.board.commands))
+        self.http.release.set()
+        self.board.player(5)
+        time.sleep(.25)
+        self.assertEqual(len(self.starts()), 1)
+        self.assertTrue(self.bridge.latest_agent['requires_idle_confirmation'])
+        self.assertIsNone(self.bridge.latest_model)
+        self.assertEqual(len(self.http.requests), 1)
+
+    def test_provider_errors_do_not_leak_key_or_play_queued_tail(self):
+        """Report an HTTP failure without logging response bodies or authentication."""
+        self.http.mode = 'http_error'
+        self.ask()
+        self.wait(lambda: self.bridge.latest_agent['phase'] == 'error')
+        self.assertEqual(self.bridge.latest_agent['reason'], 'model_http_error')
+        self.assertFalse(self.starts())
+        self.assertNotIn('private-secret', json.dumps(list(self.bridge.events)))
+
+    def test_tls_hostname_is_verified(self):
+        """Trusting a CA must not disable verification of the endpoint hostname."""
+        self.bridge.close()
+        self.config['llm']['base_url'] = f'https://127.0.0.1:{self.http.server_port}/v1'
+        path = self.root / 'wrong-host.json'
+        path.write_text(json.dumps(self.config))
+        self.bridge = panel.Bridge([EXECUTABLE, '--web-stdio', '--config', str(path)], self.root / 'wrong-host.jsonl')
+        self.wait(lambda: self.bridge.latest_agent is not None)
+        self.bridge.command({'action': 'confirm_idle'})
+        self.wait(lambda: self.bridge.latest_agent['reason'] == 'operator_confirmed_idle')
+        self.ask()
+        self.wait(lambda: self.bridge.latest_agent['phase'] == 'error')
+        self.assertEqual(self.bridge.latest_agent['reason'], 'model_tls_failed')
+        self.assertFalse(self.http.requests)
+
+    def test_model_timeout_and_wake_timeout(self):
+        """Expire an unanswered wake and cancel a request stalled before response headers."""
+        self.board.say('Hi MICO')
+        self.wait(lambda: self.bridge.latest_agent['phase'] == 'listening')
+        self.wait(lambda: self.bridge.latest_agent['reason'] == 'wake_timeout')
+        self.assertFalse(self.http.requests)
+        self.http.mode = 'stall'
+        self.ask()
+        self.wait(lambda: self.bridge.latest_agent['phase'] == 'error')
+        self.assertEqual(self.bridge.latest_agent['reason'], 'model_timeout')
+        self.assertFalse(self.starts())
+
+    def test_truncated_sse_is_an_error(self):
+        """An EOF is not successful model completion and must discard the remaining sentence."""
+        self.http.mode = 'truncated'
+        self.ask()
+        self.wait(lambda: self.bridge.latest_agent['phase'] == 'error')
+        self.assertIn(self.bridge.latest_agent['reason'], ('model_missing_done', 'model_stream_truncated'))
+        self.board.player(5)
+        time.sleep(.1)
+        self.assertLessEqual(len(self.starts()), 1)
+
+
+if __name__ == '__main__':
+    unittest.main()

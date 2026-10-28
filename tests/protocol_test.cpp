@@ -127,25 +127,25 @@ int main() {
             const auto start = AsrAssembler::Clock::time_point{};
             const auto ms = [](int value) { return std::chrono::milliseconds(value); };
             assembler.Accept(1, Iat(1, "Hello"), start);
-            Require(assembler.Expire(start + ms(499)).empty(), "early idle final");
+            Require(assembler.Expire(start + ms(699)).empty(), "early idle final");
             assembler.Accept(1, Iat(2, " world"), start + ms(400));
-            Require(assembler.Expire(start + ms(899)).empty(), "deadline not refreshed");
-            auto finals = assembler.Expire(start + ms(900));
+            Require(assembler.Expire(start + ms(1099)).empty(), "deadline not refreshed");
+            auto finals = assembler.Expire(start + ms(1100));
             Require(finals.size() == 1 && finals[0].final && finals[0].text == "Hello world"
                 && finals[0].final_reason == "text_idle_timeout", "idle final content");
             Require(!assembler.NextDeadline(), "completed deadline remains");
-            Require(!assembler.Accept(1, Iat(3, "late"), start + ms(950)), "late partial accepted");
-            Require(!assembler.Accept(1, Iat(4, "", true), start + ms(1000)), "late board final accepted");
+            Require(!assembler.Accept(1, Iat(3, "late"), start + ms(1150)), "late partial accepted");
+            Require(!assembler.Accept(1, Iat(4, "", true), start + ms(1200)), "late board final accepted");
             auto board = assembler.Accept(1, Iat(1, "Next", true, "next"), start);
             Require(board->final_reason == "board_ls", "board final reason");
             Require(assembler.Expire(start + ms(2000)).empty(), "duplicate timeout final");
             assembler.Accept(1, Iat(1, "A", false, "a"), start);
             assembler.Accept(1, Iat(1, "B", false, "b"), start + ms(200));
-            Require(assembler.Expire(start + ms(500)).size() == 1, "session deadlines mixed");
-            Require(assembler.Expire(start + ms(700)).size() == 1, "second session missing");
+            Require(assembler.Expire(start + ms(700)).size() == 1, "session deadlines mixed");
+            Require(assembler.Expire(start + ms(900)).size() == 1, "second session missing");
             assembler.Accept(1, Iat(1, "old", false, "old"), start);
             assembler.Reset();
-            Require(assembler.Expire(start + ms(1000)).empty() && !assembler.NextDeadline(),
+            Require(assembler.Expire(start + ms(1200)).empty() && !assembler.NextDeadline(),
                 "reset emitted stale final");
         }
         std::cout << "Framing, GZIP, ASR and face geometry tests passed\n";

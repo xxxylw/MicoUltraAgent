@@ -1,0 +1,233 @@
+#include "micoultra/agent_runtime.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <stdexcept>
+
+namespace flexiv::micoultra {
+namespace {
+std::string Normalize(std::string text) {
+    for (const auto& mark : {"，", "。", "！", "？", "、", "：", "；", "“", "”"}) {
+        std::size_t pos;
+        while ((pos = text.find(mark)) != std::string::npos) text.erase(pos, std::string(mark).size());
+    }
+    std::string result;
+    for (unsigned char c : text) {
+        if (c < 128 && (std::isspace(c) || std::ispunct(c))) continue;
+        result += static_cast<char>(c < 128 ? std::tolower(c) : c);
+    }
+    return result;
+}
+}
+
+AgentRuntime::AgentRuntime(boost::asio::io_context& io, const Config& config, AiuiClient& board,
+                           ModelClient& model, Sink sink)
+    : io_(io), config_(config), board_(board), model_(model), sink_(std::move(sink)),
+      wake_timer_(io), playback_timer_(io) {}
+
+bool AgentRuntime::Wake(const std::string& text) const {
+    const auto normalized = Normalize(text), name = Normalize(config_.agent_name);
+    if (name.empty()) return false;
+    for (const auto& prefix : {"你好", "hi", "hello"})
+        if (normalized.find(std::string(prefix) + name) != std::string::npos) return true;
+    return false;
+}
+
+void AgentRuntime::Emit(const std::string& phase, const std::string& reason) {
+    phase_ = phase;
+    sink_("agent.state", {{"turn_id", turn_}, {"phase", phase}, {"reason", reason},
+        {"name", config_.agent_name}, {"enabled", config_.llm_enabled},
+        {"playback", idle_ ? "idle" : submitted_ ? (began_ ? "playing" : "pending") : "unknown"},
+        {"requires_idle_confirmation", fence_}, {"queued_sentences", queue_.size()}});
+}
+
+void AgentRuntime::Cancel(bool stop_audio) {
+    ++turn_;
+    waiting_ = generating_ = done_ = false;
+    wake_timer_.cancel(); playback_timer_.cancel(); ++play_serial_;
+    model_.Cancel(); queue_.clear(); buffer_.clear(); answer_.clear(); question_.clear();
+    // No wire request ID is available on EVENT_TTS. A cancelled playback cannot safely unlock a later turn.
+    if (stop_audio && (submitted_ || !idle_)) {
+        idle_ = false; fence_ = true;
+        if (connected_) {
+            try { board_.StopSpeech(); } catch (const std::exception&) {}
+        }
+    }
+    submitted_ = began_ = false;
+}
+
+void AgentRuntime::WaitForQuestion() {
+    waiting_ = true;
+    Emit("listening", "wake_detected");
+    const auto turn = turn_;
+    wake_timer_.expires_after(std::chrono::milliseconds(config_.wake_timeout_ms));
+    wake_timer_.async_wait([this, turn](const boost::system::error_code& e) {
+        if (!e && !stopped_ && turn == turn_ && waiting_) {
+            waiting_ = false; Emit("idle", "wake_timeout");
+        }
+    });
+}
+
+void AgentRuntime::OnAsr(const AsrResult& event) {
+    if (stopped_ || !config_.llm_enabled || !connected_ || event.epoch != epoch_ || !event.final || event.text.empty()) return;
+    if (Wake(event.text)) {
+        Cancel(true);
+        WaitForQuestion();
+        return;
+    }
+    if (!waiting_) return;
+    waiting_ = false; wake_timer_.cancel();
+    question_ = event.text; answer_.clear(); buffer_.clear();
+    auto messages = history_;
+    messages.insert(messages.begin(), {{"role", "system"}, {"content", config_.system_prompt + " Your name is " + config_.agent_name + "."}});
+    messages.push_back({{"role", "user"}, {"content", question_}});
+    generating_ = true; done_ = false;
+    Emit("thinking", "model_requested");
+    const auto turn = turn_;
+    try {
+        model_.Generate(messages, [this, turn](const std::string& phase, const std::string& text) {
+            if (!stopped_ && turn == turn_) ModelResult(turn, phase, text);
+        });
+    } catch (const std::exception&) { ModelResult(turn, "error", "model_start_failed"); }
+}
+
+void AgentRuntime::ModelResult(std::uint64_t turn, const std::string& phase, const std::string& text) {
+    if (turn != turn_ || !generating_) return;
+    if (phase == "error") {
+        Cancel(true); Emit("error", text); return;
+    }
+    if (phase == "delta") {
+        if (answer_.size() + text.size() > 32768) { Cancel(true); Emit("error", "answer_limit"); return; }
+        answer_ += text; buffer_ += text;
+        sink_("model.delta", {{"turn_id", turn_}, {"text", text}});
+        Split(false);
+        if (turn != turn_) return;
+    } else if (phase == "done") {
+        if (Normalize(answer_).empty()) { Cancel(true); Emit("error", "model_empty_answer"); return; }
+        generating_ = false; done_ = true;
+        Split(true);
+        if (turn != turn_) return;
+        sink_("model.done", {{"turn_id", turn_}, {"text", answer_}});
+    }
+    Pump();
+}
+
+void AgentRuntime::Split(bool final) {
+    // Cut only at complete sentence punctuation; do not split decimals, names or code blocks.
+    if (buffer_.find('`') != std::string::npos || buffer_.find('{') != std::string::npos || buffer_.find('}') != std::string::npos) {
+        Cancel(true); Emit("error", "unspoken_structured_output"); return;
+    }
+    for (;;) {
+        std::size_t end = std::string::npos;
+        for (const auto& mark : {"。", "！", "？", "\n", "! ", "? ", ". "}) {
+            const auto pos = buffer_.find(mark);
+            if (pos != std::string::npos && (end == std::string::npos || pos + std::string(mark).size() < end))
+                end = pos + std::string(mark).size();
+        }
+        if (end == std::string::npos) {
+            if (!final || buffer_.empty()) break;
+            end = buffer_.size();
+        }
+        auto sentence = buffer_.substr(0, end); buffer_.erase(0, end);
+        if (Normalize(sentence).empty()) continue;
+        if (queue_.size() >= 32 || sentence.size() > 4000) { Cancel(true); Emit("error", "speech_queue_limit"); return; }
+        queue_.push_back(std::move(sentence));
+    }
+}
+
+void AgentRuntime::PlaybackUnknown(const std::string& reason) {
+    playback_timer_.cancel(); ++play_serial_;
+    idle_ = submitted_ = began_ = false; fence_ = true;
+    queue_.clear(); buffer_.clear();
+    model_.Cancel(); generating_ = done_ = false;
+    Emit("error", reason);
+}
+
+void AgentRuntime::Pump() {
+    if (stopped_ || !connected_) return;
+    if (!queue_.empty() && !submitted_) {
+        if (!idle_ || fence_) { Emit("thinking", "playback_unknown"); return; }
+        auto sentence = std::move(queue_.front()); queue_.pop_front();
+        submitted_ = true; idle_ = false; began_ = false;
+        try { board_.Speak(sentence); }
+        catch (const std::exception&) { PlaybackUnknown("speech_submit_failed"); return; }
+        const auto serial = ++play_serial_;
+        playback_timer_.expires_after(std::chrono::seconds(10));
+        playback_timer_.async_wait([this, serial](const boost::system::error_code& e) {
+            if (!e && !stopped_ && serial == play_serial_) PlaybackUnknown("playback_begin_timeout");
+        });
+        Emit("thinking", "speech_submitted");
+    } else if (done_ && queue_.empty() && !submitted_) {
+        history_.push_back({{"role", "user"}, {"content", question_}});
+        history_.push_back({{"role", "assistant"}, {"content", answer_}});
+        while (history_.size() > 12 || history_.dump().size() > 32768) {
+            if (history_.size() <= 2) { history_.clear(); break; }
+            history_.erase(history_.begin(), history_.begin() + 2);
+        }
+        done_ = false; Emit("idle", "answer_completed");
+    }
+}
+
+void AgentRuntime::OnConnection(const ConnectionEvent& event) {
+    if (stopped_ || event.channel != "control") return;
+    if (epoch_ != event.epoch || !event.ready) {
+        connected_ = false; Cancel(false); idle_ = false; fence_ = true;
+    }
+    epoch_ = event.epoch; connected_ = event.ready;
+    Emit("idle", connected_ ? "connected_playback_unknown" : "control_disconnected");
+}
+
+void AgentRuntime::OnPlayback(const PlaybackEvent& event) {
+    if (stopped_ || event.epoch != epoch_ || !connected_) return;
+    if (fence_) { Emit(phase_, "unattributed_playback_event"); return; }
+    if (!submitted_) { PlaybackUnknown("external_playback_event"); return; }
+    if (event.status == 1) {
+        if (began_) { PlaybackUnknown("overlapping_playback"); return; }
+        began_ = true;
+        const auto serial = ++play_serial_;
+        playback_timer_.expires_after(std::chrono::seconds(120));
+        playback_timer_.async_wait([this, serial](const boost::system::error_code& e) {
+            if (!e && !stopped_ && serial == play_serial_) PlaybackUnknown("playback_end_timeout");
+        });
+        Emit("speaking", "playback_begin");
+    } else if (event.status == 5 && began_) {
+        playback_timer_.cancel(); ++play_serial_;
+        submitted_ = began_ = false; idle_ = true;
+        // Defer the next submit until already queued board events have been consumed.
+        const auto turn = turn_;
+        boost::asio::post(io_, [this, turn] { if (!stopped_ && turn == turn_) Pump(); });
+    } else if (event.status == 2 || event.status == 3 || event.status == 4) {
+        if (!began_) PlaybackUnknown("playback_order_unknown");
+    } else PlaybackUnknown("playback_order_unknown");
+}
+
+void AgentRuntime::OnTts(const TtsEvent& event) {
+    if (stopped_) return;
+    if (event.error != 0) PlaybackUnknown("synthesis_failed");
+}
+
+nlohmann::json AgentRuntime::Command(const std::string& action, const std::string& text) {
+    if (action == "confirm_idle") {
+        if (!connected_ || generating_ || submitted_) throw std::invalid_argument("cannot confirm idle while busy");
+        queue_.clear(); buffer_.clear(); done_ = false;
+        idle_ = true; fence_ = false; Emit(waiting_ ? "listening" : "idle", "operator_confirmed_idle");
+        return {{"command_id", 0}};
+    }
+    const bool needed_stop = submitted_ || !idle_;
+    Cancel(true);
+    if (action == "stop") {
+        if (!needed_stop) board_.StopSpeech();
+        Emit("idle", "manual_stop"); return {{"command_id", 0}}; }
+    if (action != "speak") throw std::invalid_argument("unknown command");
+    const auto id = board_.Speak(text);
+    idle_ = false; fence_ = true;
+    Emit("idle", "manual_speech");
+    return {{"command_id", id}};
+}
+
+void AgentRuntime::Stop() {
+    if (stopped_) return;
+    Cancel(false); stopped_ = true;
+}
+
+}  // namespace flexiv::micoultra

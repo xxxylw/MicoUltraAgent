@@ -14,6 +14,7 @@ void AiuiEventLogger::SubscribeTo(AiuiEventDispatcher& dispatcher) {
     dispatcher.Subscribe<FaceFrame>([this](const FaceFrame& event) { Log(event); });
     dispatcher.Subscribe<ImageFrame>([this](const ImageFrame& event) { Log(event); });
     dispatcher.Subscribe<TtsEvent>([this](const TtsEvent& event) { Log(event); });
+    dispatcher.Subscribe<PlaybackEvent>([this](const PlaybackEvent& event) { Log(event); });
     dispatcher.Subscribe<VadEvent>([this](const VadEvent& event) { Log(event); });
     dispatcher.Subscribe<Diagnostic>([this](const Diagnostic& event) { Log(event); });
 }
@@ -58,6 +59,10 @@ void AiuiEventLogger::Log(const ImageFrame& value) {
 
 void AiuiEventLogger::Log(const TtsEvent& value) {
     sink_("tts.event", {{"phase", value.phase}, {"error", value.error}, {"command_id", value.command_id}});
+}
+
+void AiuiEventLogger::Log(const PlaybackEvent& value) {
+    sink_("playback.event", {{"epoch", value.epoch}, {"status", value.status}});
 }
 
 void AiuiEventLogger::Log(const VadEvent& value) {

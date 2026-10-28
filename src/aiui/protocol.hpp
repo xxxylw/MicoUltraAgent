@@ -56,10 +56,11 @@ class FrameDecoder {
 class AsrAssembler {
   public:
     using Clock = std::chrono::steady_clock;
+    explicit AsrAssembler(int text_idle_ms = 700) : text_idle_ms_(text_idle_ms) {}
     /// Merge one iat result into a bounded session and emit Partial/Final once.
     std::optional<AsrResult> Accept(std::uint64_t epoch, const nlohmann::json& result,
                                     Clock::time_point now = Clock::now());
-    /// Finalize sessions with no accepted ASR update for 500 ms.
+    /// Finalize sessions with no accepted ASR update for the configured interval.
     std::vector<AsrResult> Expire(Clock::time_point now);
     /// Return the earliest pending text-inactivity deadline.
     std::optional<Clock::time_point> NextDeadline() const;
@@ -79,6 +80,7 @@ class AsrAssembler {
     std::unordered_set<std::string> complete_;
     std::deque<std::string> complete_order_;
     std::uint64_t tick_ = 0;
+    int text_idle_ms_;
 };
 
 /// Validate face metadata and compute image-space errors, not motor angles.

@@ -62,6 +62,11 @@ struct TtsEvent {
     std::uint16_t command_id;
 };
 
+struct PlaybackEvent {
+    std::uint64_t epoch;
+    int status;
+};
+
 struct VadEvent {
     std::string status;
     std::string face_id;
@@ -73,7 +78,7 @@ struct Diagnostic {
 };
 
 using AiuiEvent = std::variant<ConnectionEvent, AsrResult, FaceFrame, ImageFrame,
-                               TtsEvent, VadEvent, Diagnostic>;
+                               TtsEvent, PlaybackEvent, VadEvent, Diagnostic>;
 
 /// Own board connections; call methods on the I/O thread or before it starts.
 /// Callbacks run on that thread and must not block. Keep the client until I/O drains.

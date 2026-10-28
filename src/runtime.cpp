@@ -1,4 +1,6 @@
 #include "micoultra/runtime.hpp"
+#include "micoultra/model_client.hpp"
+#include "micoultra/agent_runtime.hpp"
 #include "micoultra/aiui_client.hpp"
 #include "micoultra/io_context_runner.hpp"
 #include "micoultra/aiui_event_dispatcher.hpp"
@@ -37,6 +39,8 @@ int run(const Options& options) {
     boost::asio::steady_timer timer(io), metrics_timer(io);
     bool stopping = false, command_attempted = false;
     std::unique_ptr<AiuiClient> client;
+    std::unique_ptr<ModelClient> model;
+    std::unique_ptr<AgentRuntime> agent;
     double max_loop_lag_ms = 0;
     AiuiEventDispatcher dispatcher;
     detail::AiuiEventLogger event_logger(log);
@@ -63,6 +67,8 @@ int run(const Options& options) {
         web_bridge = std::make_unique<detail::StdioBridge>(io, [&](const nlohmann::json& command) {
             if (stopping || !client || !control_ready) throw std::runtime_error("board unavailable");
             const auto action = command.at("action").get<std::string>();
+            if (agent && (config.llm_enabled || action == "confirm_idle"))
+                return agent->Command(action, command.value("text", std::string{}));
             std::uint16_t id;
             if (action == "speak") id = client->Speak(command.at("text").get<std::string>());
             else if (action == "stop") id = client->StopSpeech();
@@ -73,10 +79,28 @@ int run(const Options& options) {
     }
     auto event_handler = [&](const AiuiEvent& event) { dispatcher.Dispatch(event); };
     if (!options.offline) client = std::make_unique<AiuiClient>(io, config, event_handler);
+    if (client) {
+        model = std::make_unique<ModelClient>(io, config);
+        agent = std::make_unique<AgentRuntime>(io, config, *client, *model,
+            [&](const char* name, nlohmann::json fields) { dispatcher.Dispatch(Diagnostic{name, std::move(fields)}); });
+        dispatcher.Subscribe<AsrResult>([&](const AsrResult& e) {
+            boost::asio::post(io, [&, e] { if (!stopping) agent->OnAsr(e); });
+        });
+        dispatcher.Subscribe<ConnectionEvent>([&](const ConnectionEvent& e) {
+            boost::asio::post(io, [&, e] { if (!stopping) agent->OnConnection(e); });
+        });
+        dispatcher.Subscribe<PlaybackEvent>([&](const PlaybackEvent& e) {
+            boost::asio::post(io, [&, e] { if (!stopping) agent->OnPlayback(e); });
+        });
+        dispatcher.Subscribe<TtsEvent>([&](const TtsEvent& e) {
+            boost::asio::post(io, [&, e] { if (!stopping) agent->OnTts(e); });
+        });
+    }
     auto stop = [&](const char* reason, int signal) {
         if (stopping) return;
         stopping = true;
         log("runtime.stopping", {{"reason", reason}, {"signal", signal}});
+        if (agent) agent->Stop();
         if (web_bridge) web_bridge->Stop();
         signals.cancel();
         timer.cancel();

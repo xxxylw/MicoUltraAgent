@@ -1,0 +1,39 @@
+# 阶段四：流式对话实现与验证
+
+2026-10-28。状态：进行中，C++ 与 Web 开发链路已实现；真实百炼、真实流式分句播报、打断后自动恢复和 RK 表情尚未验收。
+
+## 本次范围
+
+新增两个对外业务类：ModelClient 和 AgentRuntime。前者封装 HTTPS/OpenAI 兼容 SSE 协议、超时和取消，后者拥有唤醒、对话轮次、历史、短句队列和播放状态。复用 AiuiClient、IoContextRunner、dispatcher 和 StdioBridge，不额外新增唤醒控制器或播报控制器。RK DisplayClient/ExpressionRenderer、本地知识库、工具与实体动作不在本次软件路径中，不将网页状态标签算作六状态 RK 动画通过。
+
+统一配置扩展 agent/asr/llm，沿用现有 board/video/timeouts/logging；实际配置文件为被忽略的 config/local.json。默认 LLM 禁用，密钥留空。用户填真实 Base URL、模型及 API Key 后再启用；启动日志及 --check-config 不回显密钥或 URL。HTTPS 使用环境已安装的 OpenSSL 3.0.2、Boost.Beast 1.74.0，保留 C++20 与共享 Asio executor。ca_file 仅扩展信任根，不关闭 TLS 或主机名校验。
+
+## 已确定的交互规则
+
+- 只有 ASR Final 参与决策；空闲也需唤醒。
+- 名字可配置，默认 MICO；匹配“你好/Hi/Hello＋名字”，忽略英文大小写、空格和常用标点。
+- 含唤醒短语的整条 Final 仅负责唤醒或打断，不提取后半句作为提问。
+- 唤醒后等待下一条非空 Final 提问，默认等待 15 秒；普通 Final 不打断回答。
+- 文字空闲阈值默认 700ms，可配置；板端 ls 仍可提前结束。文字空闲不是声学静默，超时 Final 后同会话迟到修正仍被忽略。
+- 打断作废 turn_id、取消模型连接、清空短句和模型缓冲、发 stop；旧模型回调不再发布或入队。
+- 一次正常回答按完整短句逐个播放，只有当前正常流程的 BEGIN 后 COMPLETED 才推进，不依据合成完成或协议 ACK。
+
+## 播放边界与待完成部分
+
+当前 EVENT_TTS 没有可靠请求关联，既有固件 stop 可能不返回 COMPLETED。初始化/重连/中断后保持 unknown，旧回调不得自动释放新队列。联调提供人工 confirm_idle：操作者实际确认静音且无外部播放后清除 unknown，清空积压，不恢复旧回答。它不是严格的协议级停止栅栏；尚不能保证确认后任意迟到固件回调的归属。首版不以固定 sleep 伪造此保证。真正打断后无缝恢复，需要后续核实任务关联/停止完成协议或更换具有明确任务生命周期的播放路径。
+
+首次实机请先人工确认空闲，再说“你好 MICO”，另说问题。打断后重新确认空闲和唤醒。讯飞后端 NLP 仅作为诊断，AgentRuntime 不调用其回答；尚须现场确认板端不会自行播报导致竞争。
+
+## 离线验证
+
+新增 agent_dialogue：真实 C++ IPC、临时本机 TLS/SSE 服务与模拟板端组合验证任意字节分片/UTF-8、SSE CRLF、注释、usage 空 choices、正常结束、首句早于全文完成、单句串行、只有唤醒 Final 取消、Partial/普通 Final 不取消、迟到模型/播放结果不恢复旧句、HTTP 错误不泄密、截断流、超时及 TLS 主机名校验。既有 ASR 协议测试按 700ms 更新，CLI 测试验证统一配置和密钥脱敏。
+
+真实百炼未调用：本地配置未填凭据。未测实际首 token、首句起播/句间间隔、停止声学延迟；不能用本机模拟服务代替实机验收。多人检测、视频断流恢复等阶段三遗留项独立保留。
+
+## 官方接口依据
+
+- [百炼首次调用](https://help.aliyun.com/zh/model-studio/first-api-call-to-qwen)
+- [百炼流式输出](https://help.aliyun.com/en/model-studio/stream)：stream=true，choices[0].delta.content，SSE data: [DONE]。
+- [地域与接入域名](https://help.aliyun.com/zh/model-studio/beijing-access-information)：Base URL/API Key/模型地域匹配；地址使用用户控制台提供的真实值。
+
+本次结果：CMake/GCC 12 构建通过，全套 CTest 9/9 通过；最终空回答处理修改后，受影响的 aiui_protocol、cli_contract、web_panel、agent_dialogue 4/4 再次通过，其中 agent_dialogue 包含 6 个 HTTPS/对话用例。隔离 Chrome 确认真实 1432×1228 JPEG、模拟双脸匹配、流式文字展示/转义、取消后的旧轮次屏蔽、原有手动命令和断连行为均通过；390px 无横向溢出，JavaScript 异常为 0。新版面板已运行，实际配置 llm.enabled=false、asr.text_idle_ms=700，未请求真实百炼或自动播报。

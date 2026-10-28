@@ -222,7 +222,7 @@ std::optional<AsrResult> AsrAssembler::Accept(std::uint64_t epoch, const nlohman
         active_.erase(key);
         Complete(key);
     } else {
-        session.deadline = now + std::chrono::milliseconds(500);
+        session.deadline = now + std::chrono::milliseconds(text_idle_ms_);
         session.latest = output;
     }
     return output;
