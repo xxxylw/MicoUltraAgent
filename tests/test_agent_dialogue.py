@@ -206,6 +206,14 @@ class DialogueTests(unittest.TestCase):
         self.assertTrue(self.bridge.latest_agent['requires_idle_confirmation'])
         self.assertIsNone(self.bridge.latest_model)
         self.assertEqual(len(self.http.requests), 1)
+        snapshot = self.bridge.snapshot()
+        cancelled = [e for e in snapshot['history'] if e['event'] == 'model.cancelled']
+        self.assertEqual(cancelled[-1]['text'], '第一句。')
+        inputs = [e['kind'] for e in snapshot['history'] if e['event'] == 'agent.input']
+        self.assertIn('wake', inputs)
+        self.assertIn('question', inputs)
+        self.assertIn('ignored_busy', inputs)
+        self.assertIn('interrupt', inputs)
 
     def test_provider_errors_do_not_leak_key_or_play_queued_tail(self):
         """Report an HTTP failure without logging response bodies or authentication."""

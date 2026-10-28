@@ -1,13 +1,16 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const state = {control:false, web:false, faces:null, facesAt:0, imageUrl:null, imageAt:0,
-  modelTurn:null, agent:null, modelText:"", imageEpoch:null, imageServerMs:0, imageSeq:0, vad:null, vadAt:0, controlEpoch:null,
-  messageKeys:new Set(), pending:new Map()};
+  modelTurn:null, agent:null, agentName:"MICO", modelText:"", imageEpoch:null, imageServerMs:0, imageSeq:0, vad:null, vadAt:0, controlEpoch:null,
+  messageKeys:new Set(), messageNodes:new Map(), pending:new Map()};
 const camera=$('camera'), overlay=$('face-overlay');
 let frameController=null, lastEventAt=performance.now(), overlayKey='';
 const phaseNames={submitted:'已提交 · 等待反馈',stop_submitted:'停止指令已提交',synthesis_started:'合成开始',synthesis_ended:'合成结束 · 播放待确认'};
 function chip(id,text,good){$(id).textContent=text;$(id).className='chip '+(good?'good':'');}
-function controls(){ $('speak').disabled=$('stop').disabled=!(state.web&&state.control);$('confirm-idle').disabled=!(state.web&&state.control); }
+function controls(){
+  $('speak').disabled=$('stop').disabled=!(state.web&&state.control);
+  $('confirm-idle').disabled=!(state.web&&state.control)||Boolean(state.agent?.model_generating)||['pending','playing'].includes(state.agent?.playback);
+}
 function setWeb(connected){state.web=connected;$('web-state').textContent=connected?'面板已连接':'面板连接中断';$('web-state').className='status '+(connected?'good':'bad');controls();}
 function clearCamera(){
   if(state.imageUrl)URL.revokeObjectURL(state.imageUrl);
@@ -17,28 +20,62 @@ function clearCamera(){
   speakerMatch([]);
 }
 function timeLabel(event){return typeof event.elapsed_ms==='number'?(event.elapsed_ms/1000).toFixed(3)+'s':new Date().toLocaleTimeString('zh-CN',{hour12:false});}
-function message(text,label,badge,key,manual=false,event={}){
-  if(state.messageKeys.has(key))return;
+function message(text,label,badge,key,manual=false,event={},update=false){
+  let item=state.messageNodes.get(key);
+  if(item){
+    if(update){item.querySelector('.bubble').textContent=text;item.querySelector('.badge').textContent=badge;item.querySelector('b').textContent=label;}
+    return item;
+  }
   state.messageKeys.add(key);$('conversation-empty').hidden=true;
-  const item=document.createElement('div');item.className='message'+(manual?' manual':'');
+  item=document.createElement('div');item.className='message'+(manual?' manual':'');item.dataset.key=key;
   const head=document.createElement('div');head.className='message-head';
   const name=document.createElement('b');name.textContent=label;
   const stamp=document.createElement('span');stamp.textContent=timeLabel(event);
   const tag=document.createElement('span');tag.className='badge';tag.textContent=badge;
   head.append(name,stamp,tag);const bubble=document.createElement('div');bubble.className='bubble';bubble.textContent=text||'（空识别结果）';item.append(head,bubble);$('messages').append(item);
-  if($('messages').querySelectorAll('.message').length>100){$('messages').querySelector('.message').remove();state.messageKeys.delete(state.messageKeys.values().next().value);}
+  state.messageNodes.set(key,item);
+  while($('messages').querySelectorAll('.message').length>100){const oldest=$('messages').querySelector('.message');state.messageKeys.delete(oldest.dataset.key);state.messageNodes.delete(oldest.dataset.key);oldest.remove();}
   $('messages').scrollTop=$('messages').scrollHeight;
+  return item;
 }
+function modelMessage(e,text,badge){
+  const item=message(text,state.agent?.name||state.agentName,badge,`model/${e.turn_id}`,false,e,true);
+  item.classList.add('assistant');item.dataset.turn=String(e.turn_id);
+  $('messages').scrollTop=$('messages').scrollHeight;
+  return item;
+}
+function modelBadge(turn,text){
+  const item=state.messageNodes.get(`model/${turn}`);
+  if(item)item.querySelector('.badge').textContent=text;
+}
+function showAgent(e){
+  const names={idle:'等待唤醒',listening:'等待你的问题',thinking:'正在组织回答',speaking:'正在播报',error:'对话需要处理'};
+  const hints={wake_detected:`已听到唤醒，请再说一句你的问题。`,wake_timeout:'等待提问超时，请重新唤醒。',model_requested:'已收到问题，正在生成回答。',speech_submitted:'回答已提交播报，等待播放开始。',playback_begin:'正在播报，模型可能仍在生成后续内容。',answer_completed:'本轮回答已结束，可以重新唤醒提问。',playback_unknown:'回答文字可继续显示，播报需先确认设备空闲。',connected_playback_unknown:'语音已连接，请先确认设备当前没有播报。',control_disconnected:'设备语音连接中断，正在等待恢复。',operator_confirmed_idle:'播报已就绪，请先唤醒，再单独提问。',manual_stop:'已请求停止，旧回答已取消。',manual_speech:'正在进行手动播报测试。'};
+  const errors={model_http_error:'模型接口返回错误，请检查配置与额度。',model_timeout:'模型请求超时，请重新唤醒后提问。',model_tls_failed:'模型连接的证书校验失败。',model_connect_failed:'暂时无法连接模型服务。',model_invalid_stream:'模型返回的流式数据无法处理。',playback_begin_timeout:'未收到播放开始反馈。',playback_end_timeout:'未收到播放完成反馈。',synthesis_failed:'设备语音合成失败。'};
+  $('conversation-title').textContent=`与 ${e.name} 对话`;
+  $('agent-state').textContent=e.enabled?(names[e.phase]||e.phase):'对话未启用';
+  $('dialogue-help').textContent=e.enabled?(hints[e.reason]||errors[e.reason]||'请先唤醒，再说出问题。'):'请在本地配置中启用模型后重启服务。';
+  $('wake-hint').textContent=`说“你好 ${e.name}”“Hi ${e.name}”或“Hello ${e.name}”唤醒；随后另说问题。`;
+  $('model-state').textContent=e.enabled?e.model||'模型已启用':'模型未启用';
+  $('model-text').textContent=e.enabled?`待播短句 ${e.queued_sentences||0} · ${e.model_generating?'文字生成中':e.requires_idle_confirmation?'播放状态待确认':e.playback==='playing'?'播放中':'等待下一步'}`:'等待模型配置。';
+  $('playback-notice').hidden=!(e.enabled&&e.requires_idle_confirmation);
+  controls();
+}
+
 function timeline(e,text){const li=document.createElement('li');li.textContent=`${timeLabel(e)}  ${text}`;$('timeline').prepend(li);while($('timeline').children.length>80)$('timeline').lastChild.remove();}
 function handle(e){
   if(e.event==='web.snapshot'){
-    setWeb(Boolean(e.alive));state.control=false;state.vad=null;
+    setWeb(Boolean(e.alive));state.control=false;state.vad=null;state.agent=null;state.modelTurn=null;state.modelText="";
+    state.agentName=e.agent?.name||state.agentName;
     for(const connection of Object.values(e.connections))handle(connection);
     for(const item of e.history)handle(item);
     if(e.partial)handle(e.partial);
     if(e.faces)handle(e.faces);
     if(e.agent)handle(e.agent);
-    if(e.model){state.modelTurn=e.model.turn_id;state.modelText=e.model.text;$('model-text').textContent=e.model.text;$('model-state').textContent=e.model.done?'生成完成':'生成中';}
+    if(e.model&&(!e.agent||e.model.turn_id===e.agent.turn_id)){
+      state.modelTurn=e.model.turn_id;state.modelText=e.model.text;
+      modelMessage(e.model,e.model.text,e.agent?.reason==='answer_completed'?'播报完成':e.model.done?'生成完成 · 播放状态见上方':'正在生成');
+    }
     if(e.vad){state.vad=e.vad;state.vadAt=performance.now()-Math.max(0,e.server_now_ms-e.vad.server_ms);}
     controls();return;
   }
@@ -53,22 +90,35 @@ function handle(e){
     controls();return;
   }
   if(e.event==='agent.state'){
-    state.agent=e;
-    const names={idle:'等待唤醒',listening:'已唤醒 · 等待提问',thinking:'正在思考',speaking:'正在播报',error:'对话异常'};
-    $('agent-state').textContent=e.enabled?`${names[e.phase]||e.phase} · ${e.name}`:'对话未启用';
-    $('model-state').textContent=e.enabled?(e.requires_idle_confirmation?'播放未知 · 需确认空闲':names[e.phase]||e.phase):'模型未启用';
-    if(e.phase==='listening'||e.phase==='error'){state.modelTurn=null;state.modelText='';$('model-text').textContent=e.phase==='error'?e.reason:'等待下一句话';}
+    const previous=state.agent;
+    state.agent=e;state.agentName=e.name;
+    if(e.phase==='error')modelBadge(state.modelTurn,'异常结束');
+    else if(e.reason==='answer_completed')modelBadge(e.turn_id,'播报完成');
+    else if(e.phase==='speaking')modelBadge(e.turn_id,e.model_generating?'生成并播报中':'正在播报');
+    if(previous&&previous.turn_id!==e.turn_id&&state.modelTurn!==null)modelBadge(state.modelTurn,e.phase==='error'?'异常结束':'已停止');
+    if(e.phase==='listening'||e.phase==='error'){state.modelTurn=null;state.modelText='';}
+    showAgent(e);return;
+  }
+  if(e.event==='agent.input'){
+    const badges={wake:'唤醒',interrupt:'唤醒 · 打断旧回答',question:'已提交问题',ignored_busy:'未处理 · 正在回答',ignored_asleep:'未唤醒 · 仅记录'};
+    const item=message(e.text,'你',badges[e.kind]||'已识别',`${e.epoch}/${e.session_id}/${e.stream_id}`,false,e,true);
+    item.classList.toggle('ignored',e.kind.startsWith('ignored'));
     return;
   }
   if(e.event==='model.delta'){
     if(state.agent&&e.turn_id!==state.agent.turn_id)return;
     if(state.modelTurn!==e.turn_id){state.modelTurn=e.turn_id;state.modelText='';}
-    state.modelText=(state.modelText+e.text).slice(-32768);$('model-text').textContent=state.modelText;$('model-state').textContent='流式生成中';return;
+    state.modelText=(state.modelText+e.text).slice(-32768);
+    modelMessage(e,state.modelText,state.agent?.playback==='playing'?'生成并播报中':'正在生成');return;
   }
   if(e.event==='model.done'){
     if(state.agent&&e.turn_id!==state.agent.turn_id)return;
-    state.modelText=e.text;$('model-text').textContent=e.text;$('model-state').textContent='生成完成';
-    message(e.text,'模型','LLM',`model/${e.turn_id}`,false,e);return;
+    state.modelTurn=e.turn_id;state.modelText=e.text;
+    modelMessage(e,e.text,state.agent?.playback==='playing'?'正在播报':'生成完成 · 等待播报');return;
+  }
+  if(e.event==='model.cancelled'){
+    if(e.text)modelMessage(e,e.text,'已停止');
+    modelBadge(e.turn_id,'已停止');return;
   }
   if(e.event==='playback.event'){
     const labels={1:'开始',2:'暂停',3:'恢复',4:'进度',5:'完成'};
@@ -79,7 +129,8 @@ function handle(e){
   if(e.event==='asr.partial'){$('partial').textContent=e.text||'—';$('asr-state').textContent='PARTIAL';return;}
   if(e.event==='asr.final'){
     $('partial').textContent='—';$('asr-state').textContent='本轮已结束';
-    message(e.text,'用户',e.final_reason==='text_idle_timeout'?'Final · 文字空闲':'Final · 板端结束',`${e.epoch}/${e.session_id}/${e.stream_id}`,false,e);return;
+    if(!e.text){timeline(e,'空识别结果');return;}
+    message(e.text,'你',e.final_reason==='text_idle_timeout'?'Final · 文字空闲':'Final · 板端结束',`${e.epoch}/${e.session_id}/${e.stream_id}`,false,e);return;
   }
   if(e.event==='tts.event'){
     chip('tts-state',e.error?'合成错误 '+e.error:(phaseNames[e.phase]||e.phase),false);
@@ -143,7 +194,7 @@ $('tts-text').addEventListener('keydown',event=>{
 $('stop').onclick=()=>command('stop');
 $('confirm-idle').onclick=()=>command('confirm_idle');
 document.querySelectorAll('[data-marker]').forEach(button=>button.onclick=()=>command('marker',button.dataset.marker));
-$('clear').onclick=()=>{document.querySelectorAll('.message').forEach(el=>el.remove());state.messageKeys.clear();$('conversation-empty').hidden=false;};
+$('clear').onclick=()=>{document.querySelectorAll('.message').forEach(el=>el.remove());state.messageKeys.clear();state.messageNodes.clear();$('conversation-empty').hidden=false;};
 function svgElement(name,attrs,text){
   const element=document.createElementNS('http://www.w3.org/2000/svg',name);
   for(const [key,value] of Object.entries(attrs))element.setAttribute(key,value);

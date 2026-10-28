@@ -107,6 +107,11 @@ class Bridge:
                 if self.latest_model is None or self.latest_model['turn_id'] != event['turn_id']:
                     self.latest_model = {'turn_id': event['turn_id'], 'text': '', 'done': False}
                 self.latest_model['text'] = (self.latest_model['text'] + event['text'])[-32768:]
+            elif name == 'model.cancelled':
+                self.latest_model = None
+                self.history.append(event, len(encoded))
+            elif name == 'agent.input':
+                self.history.append(event, len(encoded))
             elif name == 'model.done':
                 self.latest_model = {'turn_id': event['turn_id'], 'text': event['text'], 'done': True}
                 self.history.append(event, len(encoded))

@@ -37,11 +37,15 @@ void AgentRuntime::Emit(const std::string& phase, const std::string& reason) {
     phase_ = phase;
     sink_("agent.state", {{"turn_id", turn_}, {"phase", phase}, {"reason", reason},
         {"name", config_.agent_name}, {"enabled", config_.llm_enabled},
+        {"model", config_.llm_model}, {"model_generating", generating_},
         {"playback", idle_ ? "idle" : submitted_ ? (began_ ? "playing" : "pending") : "unknown"},
         {"requires_idle_confirmation", fence_}, {"queued_sentences", queue_.size()}});
 }
 
 void AgentRuntime::Cancel(bool stop_audio) {
+    if (generating_ || done_ || submitted_ || !answer_.empty()) {
+        sink_("model.cancelled", {{"turn_id", turn_}, {"text", answer_}});
+    }
     ++turn_;
     waiting_ = generating_ = done_ = false;
     wake_timer_.cancel(); playback_timer_.cancel(); ++play_serial_;
@@ -70,12 +74,19 @@ void AgentRuntime::WaitForQuestion() {
 
 void AgentRuntime::OnAsr(const AsrResult& event) {
     if (stopped_ || !config_.llm_enabled || !connected_ || event.epoch != epoch_ || !event.final || event.text.empty()) return;
+    const auto input = [&](const char* kind) {
+        sink_("agent.input", {{"epoch", event.epoch}, {"session_id", event.session_id},
+            {"stream_id", event.stream_id}, {"text", event.text}, {"kind", kind}, {"turn_id", turn_}});
+    };
     if (Wake(event.text)) {
+        const bool interrupted = generating_ || done_ || submitted_ || !queue_.empty();
         Cancel(true);
+        input(interrupted ? "interrupt" : "wake");
         WaitForQuestion();
         return;
     }
-    if (!waiting_) return;
+    if (!waiting_) { input(generating_ || done_ || submitted_ ? "ignored_busy" : "ignored_asleep"); return; }
+    input("question");
     waiting_ = false; wake_timer_.cancel();
     question_ = event.text; answer_.clear(); buffer_.clear();
     auto messages = history_;
@@ -108,6 +119,7 @@ void AgentRuntime::ModelResult(std::uint64_t turn, const std::string& phase, con
         Split(true);
         if (turn != turn_) return;
         sink_("model.done", {{"turn_id", turn_}, {"text", answer_}});
+        Emit(phase_, "model_completed");
     }
     Pump();
 }
@@ -165,6 +177,7 @@ void AgentRuntime::Pump() {
             history_.erase(history_.begin(), history_.begin() + 2);
         }
         done_ = false; Emit("idle", "answer_completed");
+        answer_.clear(); question_.clear();
     }
 }
 

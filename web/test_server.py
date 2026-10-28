@@ -104,7 +104,7 @@ class WebTests(unittest.TestCase):
             pass
         self.assertEqual(self.bridge.history[-1]['event'], 'web.marker')
         with self.request('/') as response:
-            self.assertIn('对话记录', response.read().decode())
+            self.assertIn('id="conversation-title"', response.read().decode())
         self.assertFalse(self.board.errors, self.board.errors)
         self.assertEqual(self.board.connections, 1)
 

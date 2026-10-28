@@ -52,6 +52,9 @@ async def main():
   await js("events.close();document.getElementById('clear').click();handle({event:'asr.partial',text:'测试中的增量识别'});handle({event:'asr.final',epoch:99,session_id:'synthetic',stream_id:'test',text:'浏览器测试：<script>不得执行</script>',final_reason:'text_idle_timeout',elapsed_ms:500});handle({event:'asr.final',epoch:99,session_id:'synthetic',stream_id:'test',text:'重复结果',final_reason:'text_idle_timeout',elapsed_ms:510});")
   results=await js("({count:document.querySelectorAll('.message').length,text:document.querySelector('.bubble').textContent,script:document.querySelector('#messages script')!==null,partial:document.getElementById('partial').textContent})")
   assert results['count']==1 and '<script>' in results['text'] and not results['script'] and results['partial']=='—',results
+  accepted=await js("handle({event:'agent.input',epoch:99,session_id:'synthetic',stream_id:'test',text:'浏览器测试：<script>不得执行</script>',kind:'question'});({count:document.querySelectorAll('.message').length,badge:document.querySelector('.message .badge').textContent})")
+  assert accepted['count']==1 and accepted['badge']=='已提交问题',accepted
+
   overlay=await js("handle({event:'faces.frame',epoch:state.imageEpoch,server_ms:state.imageServerMs,image_width:camera.naturalWidth,image_height:camera.naturalHeight,faces:[{track_id:777,box:[100,100,200,200],offset_px:[0,0]}]});draw();({x:document.querySelector('#face-overlay rect').getAttribute('x'),width:document.querySelector('#face-overlay rect').getAttribute('width'),count:document.getElementById('face-count').textContent})")
   assert overlay['x']=='100' and overlay['width']=='200' and '1' in overlay['count'],overlay
   speaker=await js("""(()=>{
@@ -85,13 +88,19 @@ async def main():
     handle({event:'model.delta',turn_id:901,text:'第一段'});
     handle({event:'model.delta',turn_id:900,text:'旧轮次不显示'});
     handle({event:'model.delta',turn_id:901,text:'<img src=x onerror=alert(1)>'});
-    const partial=$('model-text').textContent,escaped=$('model-text').querySelector('img')===null;
+    const node=state.messageNodes.get('model/901');const partial=node.querySelector('.bubble').textContent,escaped=node.querySelector('img')===null,count=document.querySelectorAll('.message.assistant[data-turn="901"]').length;
     handle({event:'agent.state',turn_id:902,phase:'listening',name:'MICO',enabled:true,requires_idle_confirmation:true});
     handle({event:'model.done',turn_id:901,text:'取消后不得恢复'});
-    return {partial,escaped,cancelled:$('model-text').textContent,state:$('model-state').textContent};
+    return {partial,escaped,count,cancelled:node.querySelector('.bubble').textContent,badge:node.querySelector('.badge').textContent,notice:!$('playback-notice').hidden};
   })()""")
   assert model['partial']=='第一段<img src=x onerror=alert(1)>' and model['escaped'],model
-  assert model['cancelled']=='等待下一句话' and '未知' in model['state'],model
+  assert model['cancelled']==model['partial'] and model['badge']=='已停止' and model['notice'] and model['count']==1,model
+  restored=await js("""(()=>{
+    handle({event:'web.snapshot',alive:true,connections:{control:{event:'board.connection',channel:'control',epoch:99,ready:true}},history:[{event:'model.done',turn_id:903,text:'刷新恢复测试'}],agent:{event:'agent.state',turn_id:903,name:'MICO',phase:'idle',reason:'answer_completed',enabled:true,playback:'idle',requires_idle_confirmation:false},model:{turn_id:903,text:'刷新恢复测试',done:true},server_now_ms:1});
+    const node=state.messageNodes.get('model/903');
+    return {count:document.querySelectorAll('.assistant[data-turn="903"]').length,text:node.querySelector('.bubble').textContent,badge:node.querySelector('.badge').textContent,notice:$('playback-notice').hidden};
+  })()""")
+  assert restored=={'count':1,'text':'刷新恢复测试','badge':'播报完成','notice':True},restored
   await js("handle({event:'web.disconnected'})")
   disconnected=await js("document.getElementById('speak').disabled&&document.getElementById('stop').disabled&&document.getElementById('camera-empty').hidden===false")
   assert disconnected
@@ -101,7 +110,7 @@ async def main():
   mobile=await js('({width:innerWidth,scroll:document.documentElement.scrollWidth})');assert mobile['scroll']<=mobile['width'],mobile
   shot=await call('Page.captureScreenshot',{'format':'png','captureBeyondViewport':True});(args.output_dir / 'mobile.png').write_bytes(base64.b64decode(shot['data']))
   assert not errors,errors
-  print(json.dumps({'real_board':real,'synthetic_browser_checks':results,'synthetic_face_overlay':overlay,'speaker_matching':speaker,'streaming_model_ui':model,'stale_overlay_cleared':True,'mocked_commands':commands,'disconnect_clears_ui':disconnected,'mobile':mobile,'javascript_exceptions':len(errors)},ensure_ascii=False))
+  print(json.dumps({'real_board':real,'synthetic_browser_checks':results,'synthetic_face_overlay':overlay,'speaker_matching':speaker,'streaming_model_ui':model,'restored_dialogue':restored,'stale_overlay_cleared':True,'mocked_commands':commands,'disconnect_clears_ui':disconnected,'mobile':mobile,'javascript_exceptions':len(errors)},ensure_ascii=False))
  async with websockets.connect(browser_url,proxy=None) as browser:
   await browser.send(json.dumps({'id':2,'method':'Target.closeTarget','params':{'targetId':target}}))
   await browser.recv()
