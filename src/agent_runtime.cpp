@@ -23,7 +23,7 @@ std::string Normalize(std::string text) {
 AgentRuntime::AgentRuntime(boost::asio::io_context& io, const Config& config, AiuiClient& board,
                            ModelClient& model, Sink sink)
     : io_(io), config_(config), board_(board), model_(model), sink_(std::move(sink)),
-      wake_timer_(io), playback_timer_(io) {}
+      wake_timer_(io), playback_timer_(io), context_(config) {}
 
 bool AgentRuntime::Wake(const std::string& text) const {
     const auto normalized = Normalize(text), name = Normalize(config_.agent_name);
@@ -52,6 +52,7 @@ void AgentRuntime::Cancel(bool stop_audio) {
     if (generating_ || done_ || submitted_ || !answer_.empty()) {
         sink_("model.cancelled", {{"turn_id", turn_}, {"text", answer_}});
     }
+    context_.Finish(turn_, "", false);
     ++turn_;
     waiting_ = generating_ = done_ = greeting_ = false;
     wake_timer_.cancel(); playback_timer_.cancel(); ++play_serial_;
@@ -101,14 +102,13 @@ void AgentRuntime::StartModel(const std::string& question, bool greeting) {
     waiting_ = false; wake_timer_.cancel();
     greeting_ = greeting;
     question_ = question; answer_.clear(); buffer_.clear();
-    auto messages = nlohmann::json::array();
-    messages.push_back({{"role", "system"}, {"content", config_.system_prompt + " Your name is " + config_.agent_name + "."}});
-    for (const auto& item : history_) messages.push_back(item);
-    messages.push_back({{"role", "user"}, {"content", question_}});
     generating_ = true; done_ = false;
     Emit("thinking", "model_requested");
     const auto turn = turn_;
     try {
+        auto messages = context_.Begin(turn, question_, {{"control_connected", connected_},
+            {"playback", idle_ ? "idle" : submitted_ ? (began_ ? "playing" : "pending") : "unknown"}});
+        sink_("context.snapshot", context_.Snapshot());
         model_.Generate(messages, [this, turn](const std::string& phase, const std::string& text) {
             if (!stopped_ && turn == turn_) ModelResult(turn, phase, text);
         });
@@ -161,6 +161,7 @@ void AgentRuntime::Split(bool final) {
 }
 
 void AgentRuntime::PlaybackUnknown(const std::string& reason) {
+    context_.Finish(turn_, "", false);
     playback_timer_.cancel(); ++play_serial_;
     idle_ = submitted_ = began_ = false; fence_ = true;
     queue_.clear(); buffer_.clear();
@@ -183,12 +184,7 @@ void AgentRuntime::Pump() {
         });
         Emit("thinking", "speech_submitted");
     } else if (done_ && queue_.empty() && !submitted_) {
-        history_.push_back({{"role", "user"}, {"content", question_}});
-        history_.push_back({{"role", "assistant"}, {"content", answer_}});
-        while (history_.size() > 12 || history_.dump().size() > 32768) {
-            if (history_.size() <= 2) { history_.clear(); break; }
-            history_.erase(history_.begin(), history_.begin() + 2);
-        }
+        context_.Finish(turn_, answer_, true);
         const bool was_greeting = greeting_;
         done_ = greeting_ = false;
         Emit("idle", "answer_completed");
@@ -238,6 +234,7 @@ void AgentRuntime::OnTts(const TtsEvent& event) {
 nlohmann::json AgentRuntime::Command(const std::string& action, const std::string& text) {
     if (action == "confirm_idle") {
         if (!connected_ || generating_ || submitted_) throw std::invalid_argument("cannot confirm idle while busy");
+        context_.Finish(turn_, "", false);
         queue_.clear(); buffer_.clear(); done_ = false;
         idle_ = true; fence_ = false; Emit(waiting_ ? "listening" : "idle", "operator_confirmed_idle");
         return {{"command_id", 0}};

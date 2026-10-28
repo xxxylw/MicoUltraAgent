@@ -19,7 +19,7 @@ struct Config {
     int ack_timeout_ms = 300;
     std::string log_level = "info";
     int asr_text_idle_ms = 700;
-    std::string agent_name = "MICO";
+    std::string agent_name = "Mico";
     std::vector<std::string> wake_aliases;
     int wake_timeout_ms = 15000;
     bool llm_enabled = false;
@@ -29,6 +29,9 @@ struct Config {
     std::string llm_api_key;
     std::string llm_ca_file;
     int llm_timeout_ms = 60000;
+    std::string context_time_zone = "Asia/Shanghai";
+    int context_history_turns = 6;
+    int context_history_bytes = 32768;
     std::string system_prompt = "You are a helpful robot assistant. Reply briefly in the user's language. Do not output tools, JSON or Markdown.";
 
 };

@@ -227,4 +227,8 @@ web_storage 与 web_panel 测试通过，覆盖按字节/条数淘汰、文件�
 
 ### 上下文与工具后续设计
 
-[上下文与工具设计](context-and-tools-design.md)记录稳定 prompt、可信时间/设备快照、原生 Function Calling、有界执行循环及语音输出阶段隔离的建议。方案尚未实施，不将配置示例当作当前已支持字段。沿用 ModelClient/AgentRuntime，只增加工具值结构和函数，不增加一套运行框架。
+[上下文与工具设计](context-and-tools-design.md)记录稳定 prompt、可信时间/设备快照、原生 Function Calling、有界执行循环及语音输出阶段隔离的建议。上下文部分已实现为 AgentRuntime 内的 ConversationContext，工具循环仍待实施。沿用 ModelClient/AgentRuntime，只增加工具值结构和函数，不增加一套运行框架。
+
+### 2026-10-28：上下文首版落地
+
+ConversationContext 已实现稳定 prompt、每请求日期/星期/时区与设备事实、有界完整历史和知识片段入口。构建及 CTest 12/12 通过，真实百炼经 C++ 链路正确回答当日日期与星期；Web 已重启。知识检索和工具调用仍待后续实现，详情见阶段四验证记录。

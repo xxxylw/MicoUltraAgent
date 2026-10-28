@@ -6,6 +6,7 @@
 #include <boost/asio.hpp>
 #include "micoultra/aiui_client.hpp"
 #include "micoultra/model_client.hpp"
+#include "micoultra/conversation_context.hpp"
 
 namespace flexiv::micoultra {
 
@@ -47,7 +48,7 @@ class AgentRuntime {
     bool fence_ = false, greeting_ = false;
     std::string buffer_, answer_, question_, phase_ = "idle";
     std::deque<std::string> queue_;
-    nlohmann::json history_ = nlohmann::json::array();
+    ConversationContext context_;
 };
 
 }  // namespace flexiv::micoultra

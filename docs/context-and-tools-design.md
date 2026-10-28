@@ -1,12 +1,13 @@
 # Mico 上下文与工具调用设计
 
-2026-10-28。状态：建议方案，供阶段四后续实施；当前代码尚未支持工具调用，ModelClient 仍会拒绝 tool_calls。本文不是实现完成记录。
+2026-10-28。状态：上下文注入已实现，工具调用部分仍是后续设计；ModelClient 当前仍拒绝 tool_calls。
 
 ## 目标与模块
 
 采用原生 OpenAI 兼容 Function Calling、有来源的运行上下文和有界工具执行循环。沿用当前 C++20 / Asio / Beast / 百炼，不引入 Node/Python Agent 运行时，不新增 PromptManager、ContextManager、ToolManager 等类。
 
-- AgentRuntime：采集本轮事实、组装消息、管理同一用户轮次内的模型步骤、执行已注册工具、控制播报与取消。
+- ConversationContext：AgentRuntime 内部辅助类，维护稳定 prompt、可信运行事实、完整轮次历史与参考片段组装。
+- AgentRuntime：采集本轮设备事实、调用上下文辅助类、管理同一用户轮次内的模型步骤、执行已注册工具、控制播报与取消。
 - ModelClient：请求适配、HTTPS/SSE、文本增量和工具调用分片合并；不决定业务工具或直接执行它们。
 - tools.hpp/.cpp：少量 ToolSpec 值结构及函数，集中定义工具说明、JSON Schema 和处理函数。将定义与执行绑定，避免模型看得到却不能执行的工具。
 - AiuiClient：继续提供真实 ASR/TTS/人脸和连接事实，不改变板端协议；后续机械任务仍按阶段六交给 RobotExecutor。
@@ -15,7 +16,7 @@ ModelClient 的接口 seam 保持为 Generate(request, handler)、Cancel()；req
 
 ## 上下文组装
 
-每次模型请求均通过同一个 BuildRequest 函数，禁止初次请求和工具续轮各自拼装 messages。
+当前每次模型请求均通过 ConversationContext::Begin。后续工具续轮也必须复用统一消息组装路径，禁止初次请求和工具续轮各自拼装 messages。
 
 1. 稳定 system：身份、用户配置的人设、语音风格、事实和工具使用规则。名字只取 agent.name，避免多处互相覆盖。
 2. 本轮运行事实：在请求发出前采样，包含 observed_at、time_zone、local_date、weekday，以及必要的连接、播放状态。由程序计算，不从历史回复或模型猜测得到。
@@ -143,3 +144,14 @@ Schema、工具名称和执行逻辑保留在代码，配置只选择启用项�
 - [DeepSeek Harness 提示组装](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/core/system-prompt/README.md)
 - [DeepSeek Harness 时间上下文](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/context/time-context/README.md)
 - [百炼 Function Calling](https://help.aliyun.com/zh/model-studio/qwen-function-calling)：流式 tool_calls、assistant 调用消息及 role=tool/tool_call_id 的往返。
+
+
+## 当前实现与维护约定
+
+`src/conversation_context.cpp` 是默认规则和 policy_version 的唯一维护入口；`agent.system_prompt` 保留用户人设，身份取 `agent.name`。改动公共行为规则时同步升级版本并更新测试。顺序固定为稳定 system、本次 host_runtime system、历史、可选参考片段、当前 user。日期/星期由主机日历计算，每次请求重采样；主机时钟仍需正确同步，prompt 不提供联网能力。
+
+`context.time_zone` 默认 Asia/Shanghai，要求主机安装对应 IANA tzdata。POSIX 时区是进程级设置：启动工作线程前固定，修改配置须重启；同进程不支持多个不同时区的 Agent。耗时计时仍使用 steady_clock。`history_turns` 默认 6，`history_bytes` 默认 32768，按完整 user/assistant 轮次淘汰，单轮超限则不保留。只有回答全部播报完成才提交历史，取消、失败及播放未知时丢弃本轮；网页展示记录与模型历史相互独立。
+
+KnowledgeSnippet 仅是未来 KnowledgeBase 的有来源片段入口，单请求最多 8 段/8192 序列化字节，整段超限则停止加入。资料采用 user 参考消息，不提升到 system，且不永久写入对话历史。目前没有接入检索器，也没有工具执行循环；不暴露无法执行的工具 schema。
+
+`context.snapshot` 和 `/api/state` 的 context 字段仅输出本次事实、规则版本和历史轮数，不输出完整 prompt、对话、知识片段或密钥。设备快照目前只含控制连接与播放器状态，unknown 如实保留；不伪造视觉或机械执行状态。

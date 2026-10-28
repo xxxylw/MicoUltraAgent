@@ -77,3 +77,14 @@
 agent_dialogue 本机服务增加消息结构校验，验证 system 对象和实际 prompt，七个用例涵盖别名招呼、招呼结束后提问、仅 Final 唤醒打断、旧结果隔离、TLS、超时和 HTTP 错误；与 web_panel 2/2 通过。另用真实 C++ AgentRuntime＋实际百炼＋本机模拟板端验证“你好mico”：qwen3.8-flash 返回“你好！有什么我可以帮你的吗？”，两句模拟播放完成后进入 listening。未对真实扬声器播报；自动停止恢复的既有限制仍保留。
 
 最终重启后，隔离 Chrome 回归通过：真实摄像头、左右气泡、流式文字、取消保留、历史恢复、人脸匹配模拟及 390px 布局正常，JavaScript 异常为 0。模型 HTTP 状态和唤醒提示已加载到现场面板。
+
+
+### 2026-10-28：上下文注入与 prompt 集中维护
+
+已实现 ConversationContext，归 AgentRuntime 所有：稳定身份/用户 prompt 与公共事实规则集中在一个版本化入口；每次请求计算可信日期、时间、星期、时区和控制连接/播放快照，作为独立 system 消息。unknown 不提升成已完成。历史按完整对话轮次和字节双重限制；取消、失败及无法确认播放的轮次不进入历史，旧轮次不能提交新轮次。知识片段支持来源与版本，仅作为有界参考消息，本次没有实现检索器或工具执行循环。
+
+统一配置新增 context.time_zone/history_turns/history_bytes，本地及示例默认 Asia/Shanghai/6/32768。时区依赖主机 tzdata，进程启动时固定，改动需重启。prompt 的公共规则在 src/conversation_context.cpp，用户人设仍在 agent.system_prompt；context.snapshot 与 /api/state.context 仅提供事实和规则版本。
+
+验证：GCC 12 构建通过，最终 CTest 12/12 通过，包括上海跨午夜/星期、UTC、纽约夏令时、稳定前缀、参考片段角色、历史整轮淘汰、超大单轮丢弃、取消/迟到提交、配置拒绝和既有 HTTPS/SSE/打断回归。web_panel 曾暴露已有异步测试竞态：本地提交结果先于模拟板端收到命令，现等待实际接收后断言，不修改产品命令语义。
+
+真实百炼验证：使用 config/local.json 的模型及凭据，经实际 C++ AgentRuntime/ConversationContext/ModelClient 与模拟板端完成招呼和日期问答。注入事实为 2026-10-28、星期三、Asia/Shanghai；模型返回“今天是 2026 年 10 月 28 日，星期三。”未使用物理板端播放。Web 已重启加载新版，HTTP /api/state 返回 200，Agent 名称 Mico。现场语音与播放恢复仍按原待验项保留，不以此次模型验证替代硬件验收。

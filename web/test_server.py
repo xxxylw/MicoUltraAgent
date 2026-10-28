@@ -87,6 +87,7 @@ class WebTests(unittest.TestCase):
         with self.request('/api/command', {'action': 'speak', 'text': 'Test', 'request_id': 'test-1'}) as response:
             self.assertEqual(response.status, 202)
         self.wait_for(lambda: any(e.get('request_id') == 'test-1' for e in self.bridge.history))
+        self.wait_for(lambda: len(self.board.commands) >= 1)
         self.assertEqual(len(self.board.commands), 1)
         self.assertEqual(self.board.commands[0][2]['content']['text'], 'Test')
         with self.request('/api/command', {'action': 'stop', 'request_id': 'test-2'}):

@@ -198,3 +198,7 @@ ModelClient 内部单个 Request 拥有 resolver、TLS stream、HTTP parser、SS
 Runtime 订阅 ASR/连接/播放器/TTS 后 post 交给 AgentRuntime，避免在 dispatcher 回调内同步 Speak 导致嵌套派发。AgentRuntime 的模型文字、状态和完成结果经 Diagnostic 复用原日志/IPC 通路，Python 仅保留快照并展示。停止先取消 AgentRuntime，再停止板端与 bridge，最后排空 I/O 回调。
 
 用户指定只用 Final 中的唤醒短语打断，VAD 和 Partial 不触发取消。短句队列和 wake timer 留在 AgentRuntime，不额外增加控制类。初始化、stop 和无法归属的播放状态保留 unknown，人工确认入口仅为联调降级，详见[阶段四记录](stage4-validation.md)。
+
+### 对话上下文辅助类
+
+ConversationContext 归 AgentRuntime 所有，负责稳定 prompt、本轮可信时间/设备事实、有界完整轮次历史和知识片段组装，不新增线程或顶层控制模块。AgentRuntime 保留取消、播放和对话流程；KnowledgeBase 后续独立检索后提供片段。详见[上下文设计](context-and-tools-design.md)。

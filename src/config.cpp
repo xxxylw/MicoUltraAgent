@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <fstream>
+#include <filesystem>
 #include <limits>
 #include <stdexcept>
 #include <string_view>
@@ -48,7 +49,7 @@ void read_config(const std::string& path, Config& config) {
         throw std::invalid_argument("invalid JSON config");
     }
     // Reject unknown keys before reading each config section.
-    require_keys(data, {"board", "video", "timeouts", "logging", "asr", "agent", "llm"}, "config");
+    require_keys(data, {"board", "video", "timeouts", "logging", "asr", "agent", "llm", "context"}, "config");
     try {
         if (data.contains("board")) {
             const auto& board = data.at("board");
@@ -92,6 +93,13 @@ void read_config(const std::string& path, Config& config) {
             if (value.contains("system_prompt")) config.system_prompt = value.at("system_prompt").get<std::string>();
             if (value.contains("wake_timeout_ms")) config.wake_timeout_ms = integer(value.at("wake_timeout_ms").dump(), "agent.wake_timeout_ms", 1000, 120000);
         }
+        if (data.contains("context")) {
+            const auto& value = data.at("context");
+            require_keys(value, {"time_zone", "history_turns", "history_bytes"}, "context");
+            if (value.contains("time_zone")) config.context_time_zone = value.at("time_zone").get<std::string>();
+            if (value.contains("history_turns")) config.context_history_turns = integer(value.at("history_turns").dump(), "context.history_turns", 0, 32);
+            if (value.contains("history_bytes")) config.context_history_bytes = integer(value.at("history_bytes").dump(), "context.history_bytes", 1024, 131072);
+        }
         if (data.contains("llm")) {
             const auto& value = data.at("llm");
             require_keys(value, {"enabled", "provider", "base_url", "model", "api_key", "ca_file", "timeout_ms"}, "llm");
@@ -115,6 +123,11 @@ void read_config(const std::string& path, Config& config) {
 }
 
 void validate(const Config& config) {
+    if (config.context_time_zone.empty() || config.context_time_zone.front() == '/' ||
+        config.context_time_zone.find("..") != std::string::npos ||
+        config.context_time_zone.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/_+-") != std::string::npos ||
+        !std::filesystem::is_regular_file(std::filesystem::path("/usr/share/zoneinfo") / config.context_time_zone))
+        throw std::invalid_argument("context.time_zone must name an installed IANA time zone");
     boost::system::error_code error;
     const auto address = boost::asio::ip::make_address(config.board_host, error);
     if (error || address.is_unspecified() || address.is_multicast()) {
@@ -216,6 +229,7 @@ nlohmann::json describe(const Config& config) {
             {"timeouts", {{"connect_ms", config.connect_timeout_ms}, {"ack_ms", config.ack_timeout_ms}}},
             {"video", {{"port", config.video_port}, {"enabled", config.faces_enabled}, {"receive_images", config.receive_images}}},
             {"logging", {{"level", config.log_level}}},
+            {"context", {{"time_zone", config.context_time_zone}, {"history_turns", config.context_history_turns}, {"history_bytes", config.context_history_bytes}}},
             {"asr", {{"text_idle_ms", config.asr_text_idle_ms}}},
             {"agent", {{"name", config.agent_name}, {"wake_aliases", config.wake_aliases}, {"wake_timeout_ms", config.wake_timeout_ms}}},
             {"llm", {{"enabled", config.llm_enabled}, {"provider", config.llm_provider},

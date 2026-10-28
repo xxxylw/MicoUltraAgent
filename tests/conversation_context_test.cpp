@@ -1,0 +1,48 @@
+#include "micoultra/conversation_context.hpp"
+#include <iostream>
+#include <stdexcept>
+using namespace flexiv::micoultra;
+void Check(bool value) { if (!value) throw std::runtime_error("context assertion failed"); }
+int main(int argc, char** argv) {
+    Config config;
+    if (argc > 1) {
+        config.context_time_zone = argv[1];
+        auto time = std::chrono::system_clock::from_time_t(1793511000); // DST fallback boundary
+        ConversationContext context(config, [&] { return time; });
+        context.Begin(1, "time", {});
+        auto before = context.Snapshot()["runtime_facts"];
+        context.Finish(1, "", false);
+        time += std::chrono::hours(1);
+        context.Begin(2, "time", {});
+        auto after = context.Snapshot()["runtime_facts"];
+        if (config.context_time_zone == "America/New_York") {
+            Check(before["utc_offset"] == "-0400" && after["utc_offset"] == "-0500");
+            Check(before["local_time"] == after["local_time"]);
+        } else Check(before["utc_offset"] == "+0000");
+        return 0;
+    }
+    config.context_history_turns = 1;
+    auto now = std::chrono::system_clock::from_time_t(1793116799); // 2026-10-27 15:59:59 UTC
+    ConversationContext context(config, [&] { return now; });
+    auto first = context.Begin(1, "hello", {{"playback", "unknown"}}, {{"manual", "v1", "reference"}});
+    Check(first.size() == 4 && first[0].is_object() && first[1]["role"] == "system");
+    auto facts = context.Snapshot()["runtime_facts"];
+    Check(facts["local_date"] == "2026-10-27" && facts["weekday_iso"] == 2);
+    Check(facts["device"]["playback"] == "unknown" && first[2]["role"] == "user");
+    context.Finish(1, "reply", true);
+    now += std::chrono::seconds(2);
+    auto next = context.Begin(2, "today?", {});
+    Check(context.Snapshot()["runtime_facts"]["local_date"] == "2026-10-28");
+    Check(context.Snapshot()["runtime_facts"]["weekday"] == "星期三");
+    Check(next[0] == first[0] && next.size() == 5 && next[2]["content"] == "hello");
+    context.Finish(1, "stale", true);
+    context.Finish(2, "cancelled", false);
+    auto third = context.Begin(3, "new question", {});
+    Check(third.size() == 5 && third.dump().find("cancelled") == std::string::npos);
+    context.Finish(3, "new answer", true);
+    auto fourth = context.Begin(4, "last", {});
+    Check(fourth.size() == 5 && fourth[2]["content"] == "new question");
+    context.Finish(4, std::string(140000, 'a'), true);
+    Check(context.Snapshot()["history_turns"] == 0);
+    std::cout << "context calendar, history, cancellation and evidence checks passed\n";
+}

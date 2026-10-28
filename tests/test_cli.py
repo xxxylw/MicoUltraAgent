@@ -78,7 +78,8 @@ class CliTests(unittest.TestCase):
         """Reject invalid config without exposing secrets."""
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'config.json'
-            for data in ['not-json', '[]', '{"board":{"port":70000}}',
+            for data in ['{"context":{"time_zone":"../UTC"}}', '{"context":{"time_zone":"Missing/Zone"}}',
+                         '{"context":{"history_turns":33}}', '{"context":{"history_bytes":0}}', 'not-json', '[]', '{"board":{"port":70000}}',
                          '{"board":{"port":1.5}}', '{"board":{"port":true}}',
                          '{"logging":{"level":3}}', '{"video":{"enabled":1}}', '{"api_key":"private-secret"}']:
                 path.write_text(data)

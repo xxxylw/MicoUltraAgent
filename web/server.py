@@ -56,6 +56,7 @@ class Bridge:
         self.connections = {}
         self.latest_faces = None
         self.latest_asr = None
+        self.latest_context = None
         self.latest_agent = None
         self.latest_model = None
         self.latest_vad = None
@@ -99,6 +100,8 @@ class Bridge:
                     self.latest_vad = None
             elif name == 'faces.frame':
                 self.latest_faces = event
+            elif name == 'context.snapshot':
+                self.latest_context = event
             elif name == 'agent.state':
                 self.latest_agent = event
                 if event['phase'] in ('listening', 'error') and event.get('reason') != 'greeting_completed':
@@ -131,7 +134,7 @@ class Bridge:
             return {'event': 'web.snapshot', 'sequence': self.sequence, 'alive': self.alive,
                     'connections': self.connections.copy(), 'faces': self.latest_faces,
                     'partial': self.latest_asr, 'history': list(self.history),
-                    'agent': self.latest_agent, 'model': self.latest_model,
+                    'context': self.latest_context, 'agent': self.latest_agent, 'model': self.latest_model,
                     'vad': self.latest_vad, 'server_now_ms': int(time.monotonic() * 1000),
                     'storage': {'runtime_log': self.log.stats(), 'event_log': self.event_log.stats(),
                                 'event_limit': self.events.maxlen, 'history_limit': self.history.maxlen,

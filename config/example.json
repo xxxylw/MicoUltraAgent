@@ -35,5 +35,10 @@
     "model": "qwen-plus",
     "api_key": "",
     "timeout_ms": 60000
+  },
+  "context": {
+    "time_zone": "Asia/Shanghai",
+    "history_turns": 6,
+    "history_bytes": 32768
   }
 }
