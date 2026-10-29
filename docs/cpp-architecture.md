@@ -253,3 +253,9 @@ ConversationContext::Begin 接受可选 JPEG data URL，将当前 user.content �
 ## 2026-10-29：回答后连续追问
 
 AgentRuntime::Pump 在回答已生成、短句队列为空且最后一次播放完成后提交历史，并统一调用 WaitForQuestion；普通回答与唤醒招呼均进入 listening。等待窗口复用 agent.wake_timeout_ms，每次播报完成重新计时，StartModel 时取消；不引入新的会话控制模块。对话连续追问与单问题内最多两轮工具调用分别管理。播放 unknown 会清除 waiting_ 并取消等待定时器，防止异常后继续接受追问或迟到定时器覆盖 error。Web 在 answer_completed 的 listening 状态保留完成回答快照。
+
+## 2026-10-29：改为图片工具按需提供
+
+替换此前自动附图入口：ConversationContext::Begin 只接受文字/参考资料，不再接受 image_data_url；首个模型请求始终无图片。AgentRuntime 在提问时只保存本地快照与可用性，AvailableTools 根据本轮视觉权限过滤 get_camera_image。注册表用 ToolSpec.returns_image 标记该工具，read 函数仅返回元数据；校验和执行成功后才由 AgentRuntime 编码，并为对应 tool_call_id 生成含 text/image_url 的 tool.content 数组。日志只使用元数据结果，不使用该多模态内容。
+
+同一问题最多添加一个图像块；重复调用返回 already_provided，后续请求仍持有第一次图像结果。Context 的工具文本仍限 64KiB，另单独计数并限制一个图像 Data URI；Finish/Cancel 清理当前交换，历史只有文字。视觉权限只影响后续问题，普通问题不再因开启权限就上传图片。公共 prompt v5 要求聚焦当前请求，仅在确需视觉时调用图片工具，禁止在无关回答补充画面描述。最新操作见 vision-input.md。

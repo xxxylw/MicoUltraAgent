@@ -33,7 +33,7 @@ struct Config {
     int context_history_turns = 6;
     int context_history_bytes = 32768;
     std::vector<std::string> enabled_tools = {"get_device_status", "get_playback_status", "get_current_time",
-        "get_face_observation", "get_agent_status", "get_connection_statistics"};
+        "get_face_observation", "get_agent_status", "get_connection_statistics", "get_camera_image"};
     int tool_max_calls = 3;
     int tool_max_rounds = 2;
     bool vision_enabled = false;

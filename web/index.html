@@ -10,7 +10,7 @@
 <section class="card conversation">
   <div class="card-title"><div><span class="talk-icon">≋</span><h2 id="conversation-title">与 MICO 对话</h2></div><div class="conversation-actions"><button id="clear" class="text-button">清空视图</button><button type="button" id="stop" class="stop" disabled>停止回答</button></div></div>
   <div class="dialogue-status"><span id="agent-state" class="chip">正在连接</span><p id="dialogue-help" role="status">等待设备和对话状态。</p><p id="wake-hint">先唤醒，再单独说出问题。</p></div>
-  <div class="vision-setting"><label><input id="vision-enabled" type="checkbox" disabled>提问时附带摄像头图片（发送至模型）</label><p>仅影响后续问题；当前问题使用固定快照，不持续上传视频。</p><p id="vision-status" role="status">尚未提交问题图片</p></div>
+  <div class="vision-setting"><label><input id="vision-enabled" type="checkbox" disabled>允许模型按需查看摄像头（图片发送至模型）</label><p>仅在模型调用图片工具时发送；普通问题不附图，对后续问题生效。</p><p id="vision-status" role="status">尚未提交问题图片</p></div>
 <div id="playback-notice" class="playback-notice" hidden><strong>播报状态待确认</strong><p>请实际确认设备当前没有播报，再点击下方按钮。确认后重新唤醒提问，先前待播内容将清除。</p><button id="confirm-idle" disabled>已确认设备没有播报</button><small>这是当前联调版本的人工恢复入口，完成播放停止反馈验证后再移除。</small></div>
   <div id="messages" aria-live="polite"><div id="conversation-empty" class="conversation-empty"><span>“</span><strong>开始和 MICO 对话</strong><p>你的问题和 MICO 的回答会显示在这里</p></div></div>
   <div class="recognition"><div class="small-label"><span class="pulse"></span> 语音识别 <span id="asr-state">等待语音</span></div><p id="partial">—</p></div>

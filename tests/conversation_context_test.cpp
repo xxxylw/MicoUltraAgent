@@ -57,11 +57,19 @@ int main(int argc, char** argv) {
     Check(fourth.size() == 5 && fourth[2]["content"] == "new question");
     context.Finish(4, std::string(140000, 'a'), true);
     Check(context.Snapshot()["history_turns"] == 0);
-    context.Begin(5, "look", {}, {}, "data:image/jpeg;base64,/9j/2Q==");
-    auto pictured = context.Continue(5, {}, nlohmann::json::array());
+    auto plain = context.Begin(5, "look", {});
+    Check(plain.back()["content"] == "look");
+    auto visual = nlohmann::json::array({{{"role", "tool"}, {"tool_call_id", "camera"},
+        {"content", nlohmann::json::array({{{"type", "text"}, {"text", "snapshot"}},
+            {{"type", "image_url"}, {"image_url", {{"url", "data:image/jpeg;base64,/9j/2Q=="}}}}})}}});
+    auto pictured = context.Continue(5, {}, visual);
     Check(pictured.back()["content"].is_array());
-    Check(pictured.back()["content"][0]["text"] == "look");
+    Check(pictured.back()["content"][0]["text"] == "snapshot");
     Check(pictured.back()["content"][1]["image_url"]["url"] == "data:image/jpeg;base64,/9j/2Q==");
+    bool duplicate_image_rejected = false;
+    visual.push_back(visual[0]);
+    try { context.Continue(5, {}, visual); } catch (const std::invalid_argument&) { duplicate_image_rejected = true; }
+    Check(duplicate_image_rejected);
     Check(context.Snapshot().dump().find("base64") == std::string::npos);
     context.Finish(5, "red", true);
     auto later = context.Begin(6, "next", {});

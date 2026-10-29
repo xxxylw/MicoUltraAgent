@@ -19,8 +19,7 @@ class ConversationContext {
     explicit ConversationContext(const Config& config, Clock clock = std::chrono::system_clock::now);
     /// Sample runtime facts once and assemble provider messages. Evidence is untrusted reference data.
     nlohmann::json Begin(std::uint64_t turn, const std::string& question,
-                         const nlohmann::json& device, const std::vector<KnowledgeSnippet>& evidence = {},
-                         const std::string& image_data_url = {});
+                         const nlohmann::json& device, const std::vector<KnowledgeSnippet>& evidence = {});
     /// Refresh facts for a live turn; return its original messages plus bounded tool exchanges.
     nlohmann::json Continue(std::uint64_t turn, const nlohmann::json& device,
                             const nlohmann::json& exchanges);

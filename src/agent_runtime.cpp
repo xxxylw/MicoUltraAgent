@@ -87,7 +87,7 @@ void AgentRuntime::Cancel(bool stop_audio) {
     waiting_ = generating_ = done_ = greeting_ = false;
     wake_timer_.cancel(); playback_timer_.cancel(); turn_timer_.cancel(); ++play_serial_;
     model_.Cancel(); queue_.clear(); buffer_.clear(); answer_.clear(); question_.clear();
-    exchanges_.clear(); draft_.clear();
+    exchanges_.clear(); draft_.clear(); question_frame_.reset();
     // No wire request ID is available on EVENT_TTS. A cancelled playback cannot safely unlock a later turn.
     if (stop_audio && (submitted_ || !idle_)) {
         idle_ = false; fence_ = true;
@@ -144,29 +144,26 @@ void AgentRuntime::StartModel(const std::string& question, bool greeting, std::s
         if (!e && !stopped_ && turn == turn_ && generating_) ModelResult(turn, "error", "model_timeout");
     });
     try {
-        question_image_ = {{"attached", false}, {"reason", greeting ? "greeting" : "disabled"}};
-        std::string image_url;
-        if (!greeting && vision_enabled_) {
+        question_vision_enabled_ = !greeting && vision_enabled_;
+        question_frame_.reset();
+        question_image_ = {{"available", false}, {"attached", false},
+            {"reason", greeting ? "greeting" : "disabled"}};
+        if (question_vision_enabled_) {
             question_image_["reason"] = "no_fresh_frame";
             if (image && video_connected_ && image->epoch == video_epoch_) {
                 const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(
                     std::chrono::steady_clock::now() - image->received_at).count();
                 question_image_["age_ms_at_question"] = age;
                 if (age >= 0 && age <= config_.vision_max_frame_age_ms) {
-                    std::string encoded(4 * ((image->bytes.size() + 2) / 3) + 1, '\0');
-                    const auto count = EVP_EncodeBlock(reinterpret_cast<unsigned char*>(encoded.data()),
-                        image->bytes.data(), static_cast<int>(image->bytes.size()));
-                    if (count < 0) throw std::runtime_error("image_encoding_failed");
-                    encoded.resize(static_cast<std::size_t>(count));
-                    image_url = "data:image/jpeg;base64," + encoded;
-                    question_image_.update({{"attached", true}, {"reason", "attached"}, {"epoch", image->epoch},
-                        {"width", image->width}, {"height", image->height}, {"bytes", image->bytes.size()}});
+                    question_frame_ = std::move(image);
+                    question_image_.update({{"available", true}, {"reason", "awaiting_tool"}, {"epoch", question_frame_->epoch},
+                        {"width", question_frame_->width}, {"height", question_frame_->height}, {"bytes", question_frame_->bytes.size()}});
                 } else question_image_["reason"] = "stale_frame";
             }
         }
         sink_("vision.snapshot", {{"turn_id", turn}, {"enabled", vision_enabled_}, {"image", question_image_}});
-        (void)context_.Begin(turn, question_, DeviceSnapshot(), {}, image_url);
-        RequestStep(!greeting && !config_.enabled_tools.empty());
+        (void)context_.Begin(turn, question_, DeviceSnapshot());
+        RequestStep(!greeting && !AvailableTools().empty());
     } catch (const std::exception&) { ModelResult(turn, "error", "model_start_failed"); }
 }
 
@@ -175,6 +172,12 @@ nlohmann::json AgentRuntime::DeviceSnapshot() const {
         {"video_connected", video_connected_}, {"video_epoch", video_epoch_},
         {"playback", idle_ ? "idle" : submitted_ ? (began_ ? "playing" : "pending") : "unknown"},
         {"requires_idle_confirmation", fence_}, {"question_image", question_image_}};
+}
+
+std::vector<std::string> AgentRuntime::AvailableTools() const {
+    auto enabled = config_.enabled_tools;
+    if (!question_vision_enabled_) enabled.erase(std::remove(enabled.begin(), enabled.end(), "get_camera_image"), enabled.end());
+    return enabled;
 }
 
 void AgentRuntime::RequestStep(bool planning) {
@@ -189,7 +192,7 @@ void AgentRuntime::RequestStep(bool planning) {
         sink_("agent.step", {{"turn_id", turn}, {"step", steps_}, {"planning", planning}, {"tool_rounds", tool_rounds_}});
         model_.Generate(messages, [this, turn](const std::string& phase, const std::string& text) {
             if (!stopped_ && turn == turn_) ModelResult(turn, phase, text);
-        }, greeting_ ? nlohmann::json::array() : ToolSchemas(config_.enabled_tools), planning);
+        }, greeting_ ? nlohmann::json::array() : ToolSchemas(AvailableTools()), planning);
     } catch (const std::exception&) { ModelResult(turn, "error", "model_start_failed"); }
 }
 
@@ -219,6 +222,7 @@ void AgentRuntime::RunTools(const nlohmann::json& calls) {
         facts["face_observation"] = FaceSnapshot(latest_faces_ ? &*latest_faces_ : nullptr,
             video_connected_, video_epoch_, now);
         facts["connection_statistics"] = board_.Statistics();
+        facts["camera_image"] = question_image_;
         facts["agent"] = {{"phase", phase_}, {"model_generating", generating_},
             {"waiting_for_question", waiting_}, {"queued_sentences", queue_.size()},
             {"speech_submitted", submitted_}, {"turn_id", turn_}, {"model_step", steps_},
@@ -231,11 +235,30 @@ void AgentRuntime::RunTools(const nlohmann::json& calls) {
         if (tool_calls_ < config_.tool_max_calls) {
             ++tool_calls_;
             sink_("tool.started", {{"turn_id", turn_}, {"step", steps_}, {"call_id", id}, {"name", name}});
-            result = ExecuteTool(config_.enabled_tools, name,
+            result = ExecuteTool(AvailableTools(), name,
                 call.at("function").at("arguments").get<std::string>(), facts);
         }
+        nlohmann::json content;
+        const auto& tools = Tools();
+        const auto spec = std::find_if(tools.begin(), tools.end(), [&](const auto& tool) { return tool.name == name; });
+        if (result.value("ok", false) && spec != tools.end() && spec->returns_image && question_frame_) {
+            if (!question_image_.value("attached", false)) {
+                const auto& bytes = question_frame_->bytes;
+                std::string encoded(4 * ((bytes.size() + 2) / 3) + 1, '\0');
+                const auto count = EVP_EncodeBlock(reinterpret_cast<unsigned char*>(encoded.data()), bytes.data(), static_cast<int>(bytes.size()));
+                if (count < 0) throw std::runtime_error("image_encoding_failed");
+                encoded.resize(static_cast<std::size_t>(count));
+                question_image_.update({{"attached", true}, {"reason", "tool_requested"}});
+                result["data"] = question_image_;
+                content = nlohmann::json::array({{{"type", "text"}, {"text", result.dump()}},
+                    {{"type", "image_url"}, {"image_url", {{"url", "data:image/jpeg;base64," + encoded}}}}});
+                sink_("vision.snapshot", {{"turn_id", turn_}, {"enabled", question_vision_enabled_}, {"image", question_image_}});
+            } else result["data"]["already_provided"] = true;
+        }
+        // Diagnostics contain metadata only. The image belongs solely to the model's tool message.
         sink_("tool.result", {{"turn_id", turn_}, {"step", steps_}, {"call_id", id}, {"name", name}, {"result", result}});
-        batch.push_back({{"role", "tool"}, {"tool_call_id", id}, {"content", result.dump()}});
+        if (content.is_null()) content = result.dump();
+        batch.push_back({{"role", "tool"}, {"tool_call_id", id}, {"content", content}});
     }
     for (const auto& message : batch) exchanges_.push_back(message);
     RequestStep(tool_calls_ < config_.tool_max_calls && tool_rounds_ < config_.tool_max_rounds);
@@ -350,6 +373,7 @@ void AgentRuntime::Pump() {
         context_.Finish(turn_, answer_, true);
         const bool was_greeting = greeting_;
         done_ = greeting_ = false;
+        question_frame_.reset(); exchanges_.clear();
         answer_.clear(); question_.clear();
         WaitForQuestion(was_greeting ? "greeting_completed" : "answer_completed");
     }

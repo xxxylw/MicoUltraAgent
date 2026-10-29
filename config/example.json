@@ -48,7 +48,8 @@
       "get_current_time",
       "get_face_observation",
       "get_agent_status",
-      "get_connection_statistics"
+      "get_connection_statistics",
+      "get_camera_image"
     ],
     "max_calls_per_turn": 3,
     "max_rounds_per_turn": 2

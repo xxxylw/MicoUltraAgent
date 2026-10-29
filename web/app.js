@@ -115,8 +115,8 @@ function handle(e){
   }
   if(e.event==='vision.snapshot'){
     const image=e.image||{};
-    const reasons={disabled:'开关关闭',greeting:'唤醒招呼不附图',no_fresh_frame:'没有可用的新鲜画面',stale_frame:'画面已过期'};
-    $('vision-status').textContent=image.attached?`本次已附图 · ${image.width}×${image.height} · 提问时帧龄 ${image.age_ms_at_question}ms`:`本次未附图 · ${reasons[image.reason]||image.reason||'暂无画面'}`;
+    const reasons={disabled:'开关关闭',greeting:'唤醒招呼不附图',no_fresh_frame:'没有可用的新鲜画面',stale_frame:'画面已过期',awaiting_tool:'图片工具尚未调用',tool_requested:'模型已请求图片'};
+    $('vision-status').textContent=image.attached?`图片工具已提供快照 · ${image.width}×${image.height} · 提问时帧龄 ${image.age_ms_at_question}ms`:`本次未附图 · ${reasons[image.reason]||image.reason||'暂无画面'}`;
     return;
   }
   if(e.event==='agent.notice'){
@@ -165,7 +165,7 @@ function handle(e){
   }
   if(e.event==='web.command'){
     const pending=state.pending.get(e.request_id);state.pending.delete(e.request_id);
-    if(e.ok){$('command-feedback').textContent=e.action==='set_vision'?`问题附图已${e.result.vision_enabled?'开启':'关闭'}，对后续问题生效`:e.action==='confirm_idle'?'已确认播放空闲，请先唤醒，再单独提问':'设备客户端已提交命令 '+e.result.command_id;
+    if(e.ok){$('command-feedback').textContent=e.action==='set_vision'?`视觉工具权限已${e.result.vision_enabled?'开启':'关闭'}，对后续问题生效`:e.action==='confirm_idle'?'已确认播放空闲，请先唤醒，再单独提问':'设备客户端已提交命令 '+e.result.command_id;
       if(pending?.action==='speak')message(pending.text,'手动播报','测试文字',e.request_id,true,e);
     }else $('command-feedback').textContent=e.error||'命令失败';
     controls();timeline(e,`命令 ${e.action||''} · ${e.ok?'已提交':'失败'}`);return;

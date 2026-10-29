@@ -113,14 +113,14 @@ C++ ModelClient 使用 HTTPS、证书和主机名校验，通过 OpenAI 兼容�
 
 ## 只读工具框架（2026-10-29）
 
-默认启用下表六个只读工具。状态分别来自上位机连接事件、现有播放跟踪和主机时钟；不查询未接入的舵机/RDK，不将 unknown 解释为已静音或执行完成。
+默认启用六个状态工具；另有按视觉权限提供的 get_camera_image 图片工具。状态分别来自上位机连接事件、现有播放跟踪和主机时钟；不查询未接入的舵机/RDK，不将 unknown 解释为已静音或执行完成。
 
 统一配置增加：
 
 ```json
 "tools": {
   "enabled": ["get_device_status", "get_playback_status", "get_current_time",
-              "get_face_observation", "get_agent_status", "get_connection_statistics"],
+              "get_face_observation", "get_agent_status", "get_connection_statistics", "get_camera_image"],
   "max_calls_per_turn": 3,
   "max_rounds_per_turn": 2
 }
@@ -144,6 +144,7 @@ C++ ModelClient 使用 HTTPS、证书和主机名校验，通过 OpenAI 兼容�
 | get_face_observation | 最近人脸数量、跟踪 ID、位置、数据年龄和新鲜度 | 现在画面里检测到几张脸？ |
 | get_agent_status | 对话阶段、生成标记、待播句数、工具步数、运行时长 | 你现在在处理什么，运行多久了？ |
 | get_connection_statistics | 语音/视觉接收帧数/字节数、重试、校验及解析错误 | 通信有没有重试或解析错误？ |
+| get_camera_image | 按需提供提问时图片，需开启视觉权限 | 我手里拿的是什么？ |
 
 人脸元数据来自现有 FaceFrame，不发送摄像头图片。数据必须来自当前视频连接代次且年龄不超过 500ms；无数据、断线或过期返回 unavailable/stale，face_count=null，不解释成 0 人。新鲜空列表才返回 0 张脸。详情最多 8 张并标记截断，总数来自整帧；track_id 只用于跟踪，不代表姓名、身份或正在说话的人。
 
@@ -163,11 +164,11 @@ Agent 状态来自查询当刻，查询本身会使阶段为 thinking；它不�
 
 新增 speech.submitted 诊断包含 turn_id、command_id 和实际 TTS text，便于和 model.done 对比。该记录沿用原有有界日志，可能包含回答文字；日志中出现的空格是文本事实，听感是否改善仍以现场为准。
 
-## 提问图片开关
+## 视觉工具权限
 
-聊天区复选框可即时开启/关闭“提问时附带摄像头图片（发送至模型）”，默认关闭，仅对后续问题生效，不自动持久化配置。当前问题始终使用同一帧；唤醒招呼不带图。页面显示该次是否附图、分辨率和提问时帧龄；attached 只代表组装进请求，不代表模型识别已经通过。
+聊天区开关为“允许模型按需查看摄像头（图片发送至模型）”，默认关闭，仅对后续问题生效，不自动持久化配置。开启只让模型有权限调用 get_camera_image；每个问题首请求仍是文字，普通问题不会自动上传图片。工具被调用后，模型收到本轮提问快照的图片；无需视觉时不应描述画面。网页显示工具调用和是否已经提供图片。
 
-vision.enabled 控制启动默认值；max_frame_age_ms 默认 1500、max_image_bytes 默认 524288。图片不可用则明确给模型无图事实，保持文字提问；关闭并重新开启后需收到新帧。图片不写入应用日志或长期对话历史，但开启后会发送至模型服务。详见 [提问附图说明](../docs/vision-input.md)。
+vision.enabled 控制启动权限；max_frame_age_ms 默认 1500、max_image_bytes 默认 524288。tools.enabled 需包含 get_camera_image。关闭后该工具不出现在模型清单中；未调用、无图片或校验失败均不发送图片。同一问题只加入一张图，下一问题不带旧图，应用日志和长期历史不存图片。详见 [按需视觉说明](../docs/vision-input.md)。
 
 ## 连续追问（2026-10-29）
 

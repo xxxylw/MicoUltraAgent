@@ -168,3 +168,15 @@ ImageFrame 沿用 epoch 并增加 steady_clock 接收时间。图片缓存仅在
 修改为每次完整回答实际播完后提交历史，统一进入 WaitForQuestion；沿用 agent.wake_timeout_ms（当前 15000ms）并从最后一句 COMPLETED 后重新计时。下一条有效 Final 可直接提问，StartModel 取消等待定时器并按新问题重置工具预算。停止、断连及模型失败继续结束等待；PlaybackUnknown 明确清除 waiting_ 和定时器，防止错误后继续接收追问或超时回调覆盖 error。Web 在 answer_completed 的 listening 状态保留完成回答快照，提示可直接追问。
 
 GCC 12 增量构建通过；ctest --test-dir build-gcc12 -R '^(agent_dialogue|web_panel)$' --output-on-failure 为 2/2 通过，agent_dialogue 共 30 个集成用例。新用例验证无再次唤醒的下一问、完整历史承接、超时后忽略普通 Final，以及播放 unknown 后不保持等待。Python/JS 语法和 git diff --check 通过。未请求真实百炼或发送实体播报测试语音。重启前用户的附图偏好为开启，将恢复同一运行时偏好，不修改私密配置；该设置命令本身不触发图片提交。
+
+## 2026-10-29：从自动附图改为按需图片工具
+
+用户反馈每次回答夹带图片理解，要求普通问题只按文字回答，视觉问题由工具按需提供图片。新增本机回归先确认旧实现开启 vision 后连“介绍一下你的功能”的首请求也包含 image_url。修改中央 prompt 为 mico-context-v5：聚焦当前请求，问候/聊天/时间等不请求图片、不附加人员/场景/外观描述；需要视觉证据才调用 get_camera_image，不根据旧视觉历史猜测当前画面。
+
+已移除 ConversationContext::Begin 的图片参数和自动 user.image_url 路径。每个问题首请求恒为文字；提问快照只留本地，图片工具成功执行后才编码，并在对应 tool_call_id 的 tool.content 中返回 text/image_url 数组。ToolSpec.returns_image 标记工具结果需由 AgentRuntime 提供本轮图片，read 仅返回安全元数据。摄像头权限关闭时不发布该工具，并在执行入口复核；非法参数/未启用/预算耗尽/无图均不发图片。重复调用只给 already_provided，当前交换最多一个图片块；图片后的下一问仍不带旧图。
+
+vision 开关含义改为“允许模型按需查看摄像头”，默认配置仍关闭；本次用户原权限为开启，构建期间先关闭旧服务的自动附图，重启新版后恢复开启为工具权限。配置未写入私密文件。已有图像新鲜度/大小、单问题两轮与调用数预算、连续追问规则保持。Context 将非图片工具交换限为 64KiB，另只允许一个有界 JPEG Data URI；诊断与历史不含图片。
+
+最终 GCC 12 构建通过，ctest --test-dir build-gcc12 --output-on-failure 为 13/13 通过，agent_dialogue 共 34 个用例。新增/更新覆盖开启权限但普通问题无图、首请求纯文本、图片在工具结果中可解码、关闭权限或非法参数不发图、重复调用不重复添加、跨问题不保留、换帧仍使用问题快照，以及原过期/超限和连续对话回归。Context 单测补充拒绝多个图片块。
+
+隔离 Chrome 的 web/test_browser.py --skip-screenshots 通过：权限开关布尔命令和图片工具状态、聊天恢复/转义/取消、人脸叠框及 390px 布局正常，JS 异常 0。POST 命令全部拦截，禁用截图，没有向模型提交实机测试语音或真实摄像头测试图片。/api/state 正常，语音和视频 ready=true，视觉工具权限已按原偏好恢复 true。实际百炼对工具图片结果的接受与按需选用行为仍待现场验收，协议依据见 vision-input.md。

@@ -46,6 +46,7 @@ class AgentRuntime {
     nlohmann::json DeviceSnapshot() const;
     void RequestStep(bool planning);
     void RunTools(const nlohmann::json& calls);
+    std::vector<std::string> AvailableTools() const;
 
 
     boost::asio::io_context& io_;
@@ -69,7 +70,8 @@ class AgentRuntime {
     std::string draft_;
     std::optional<FaceFrame> latest_faces_;
     bool vision_enabled_ = false;
-    std::shared_ptr<const ImageFrame> latest_image_;
+    std::shared_ptr<const ImageFrame> latest_image_, question_frame_;
+    bool question_vision_enabled_ = false;
     nlohmann::json question_image_ = {{"attached", false}, {"reason", "not_requested"}};
     std::chrono::steady_clock::time_point started_ = std::chrono::steady_clock::now();
 

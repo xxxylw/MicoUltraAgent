@@ -20,6 +20,7 @@ struct ToolSpec {
     nlohmann::json parameters;
     std::function<bool(const nlohmann::json&)> validate;
     std::function<nlohmann::json(const nlohmann::json&, const nlohmann::json&)> read;
+    bool returns_image = false;
 };
 /// Definitions and execution share one registry; add future tools here.
 const std::vector<ToolSpec>& Tools();

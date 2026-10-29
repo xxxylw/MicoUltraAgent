@@ -113,6 +113,8 @@ class ModelHandler(http.server.BaseHTTPRequestHandler):
                 else:
                     event({'content': '查询前说明不应播报。'})
                     specs = [('get_device_status' if prior == 0 else 'get_current_time', '{}')]
+                    if mode in ('tools_camera', 'tools_vision', 'tools_camera_repeat', 'tools_camera_invalid'):
+                        specs = [('get_camera_image', '{"path":"/tmp/no"}' if mode == 'tools_camera_invalid' else '{}')]
                     if mode == 'tools_status':
                         specs = [('get_face_observation', '{}'), ('get_agent_status', '{}'), ('get_connection_statistics', '{}')]
                     if mode == 'tools_batch':
@@ -249,11 +251,11 @@ class DialogueTests(unittest.TestCase):
         self.greet()
         self.board.say('介绍一下自己')
 
-    def enable_tools(self, mode, budget=3, timeout_ms=4000):
+    def enable_tools(self, mode, budget=3, timeout_ms=4000, submit=True):
         """Restart only the fixture agent with tools enabled."""
         self.bridge.close()
         self.config['tools'] = {'enabled': ['get_device_status', 'get_playback_status', 'get_current_time',
-                                           'get_face_observation', 'get_agent_status', 'get_connection_statistics'],
+                                           'get_face_observation', 'get_agent_status', 'get_connection_statistics', 'get_camera_image'],
                                 'max_calls_per_turn': budget}
         self.config['llm']['timeout_ms'] = timeout_ms
         path = self.root / 'tools-config.json'
@@ -265,6 +267,8 @@ class DialogueTests(unittest.TestCase):
         self.wait(lambda: self.bridge.latest_agent['reason'] == 'operator_confirmed_idle')
         self.http.mode = mode
         self.greet()
+        if not submit:
+            return
         greeting_turn = self.bridge.latest_agent['turn_id']
         self.board.say('查询当前状态')
         self.wait(lambda: self.bridge.latest_agent['turn_id'] > greeting_turn)
@@ -294,6 +298,19 @@ class DialogueTests(unittest.TestCase):
         self.wait(lambda: self.bridge.latest_model and self.bridge.latest_model['done']
                   and self.bridge.latest_model['turn_id'] == self.bridge.latest_agent['turn_id'])
 
+    def test_enabled_camera_permission_keeps_normal_requests_text_only(self):
+        self.enable_tools('normal', submit=False)
+        self.set_vision(True)
+        self.inject_image(self.image_fixture())
+        previous = self.bridge.latest_agent['turn_id']
+        self.board.say('介绍一下你的功能')
+        self.wait(lambda: self.bridge.latest_agent['turn_id'] > previous)
+        self.wait(lambda: bool(self.http.requests))
+        self.assertIsInstance(self.http.requests[0][2]['messages'][-1]['content'], str)
+        self.assertNotIn('data:image', json.dumps(self.http.requests[0][2]))
+        self.assertIn('get_camera_image', [t['function']['name'] for t in self.http.requests[0][2]['tools']])
+        self.assertIn('Do not add camera descriptions', self.http.requests[0][2]['messages'][0]['content'])
+
     def test_question_image_is_opt_in(self):
         """Seeing a JPEG in the panel does not enable sending it to the model."""
         self.greet()
@@ -302,16 +319,21 @@ class DialogueTests(unittest.TestCase):
         self.assertIsInstance(self.http.requests[-1][2]['messages'][-1]['content'], str)
         self.assertEqual(self.bridge.latest_vision['image']['reason'], 'disabled')
 
-    def test_question_image_is_attached_when_enabled(self):
-        self.greet()
+    def test_question_image_is_provided_only_after_camera_tool(self):
+        self.enable_tools('tools_camera', budget=1, submit=False)
         self.set_vision(True)
         image = self.image_fixture()
         self.inject_image(image)
         self.ask_vision()
-        content = self.http.requests[-1][2]['messages'][-1]['content']
-        self.assertEqual(content[0], {'type': 'text', 'text': '画面中是什么颜色'})
+        self.assertEqual(len(self.http.requests), 2)
+        self.assertNotIn('data:image', json.dumps(self.http.requests[0][2]))
+        message = self.http.requests[1][2]['messages'][-1]
+        self.assertEqual(message['role'], 'tool')
+        content = message['content']
+        self.assertTrue(json.loads(content[0]['text'])['data']['attached'])
         self.assertEqual(base64.b64decode(content[1]['image_url']['url'].split(',', 1)[1]), image)
         self.assertTrue(self.bridge.latest_vision['image']['attached'])
+        self.assertEqual(self.tool_results()[0]['name'], 'get_camera_image')
         self.assertNotIn('base64', json.dumps(self.bridge.snapshot()))
 
     def test_question_image_freezes_across_tool_steps(self):
@@ -341,11 +363,11 @@ class DialogueTests(unittest.TestCase):
             for message in request['messages']:
                 if isinstance(message['content'], list):
                     urls.extend(part['image_url']['url'] for part in message['content'] if part['type'] == 'image_url')
-        self.assertEqual(len(urls), 2)
+        self.assertEqual(len(urls), 1)
         self.assertTrue(all(base64.b64decode(url.split(',', 1)[1]) == image for url in urls))
 
     def test_enabling_vision_requires_a_new_frame(self):
-        self.greet()
+        self.enable_tools('tools_camera', budget=1, submit=False)
         self.set_vision(True)
         self.inject_image(self.image_fixture())
         self.set_vision(False)
@@ -355,7 +377,7 @@ class DialogueTests(unittest.TestCase):
         self.assertIsInstance(self.http.requests[-1][2]['messages'][-1]['content'], str)
 
     def test_oversize_question_image_is_omitted(self):
-        self.greet()
+        self.enable_tools('tools_camera', budget=1, submit=False)
         self.set_vision(True)
         image = self.image_fixture()
         self.inject_image(image[:-2] + b'x' * (512 * 1024) + image[-2:])
@@ -364,13 +386,54 @@ class DialogueTests(unittest.TestCase):
         self.assertIsInstance(self.http.requests[-1][2]['messages'][-1]['content'], str)
 
     def test_stale_question_image_is_omitted(self):
-        self.greet()
+        self.enable_tools('tools_camera', budget=1, submit=False)
         self.set_vision(True)
         self.inject_image(self.image_fixture())
         time.sleep(.4)
         self.ask_vision()
         self.assertFalse(self.bridge.latest_vision['image']['attached'])
         self.assertEqual(self.bridge.latest_vision['image']['reason'], 'stale_frame')
+
+    def test_camera_tool_is_not_available_when_vision_is_off(self):
+        self.enable_tools('tools_camera', budget=1, submit=False)
+        self.inject_image(self.image_fixture())
+        self.ask_vision()
+        self.assertNotIn('get_camera_image', [t['function']['name'] for t in self.http.requests[0][2]['tools']])
+        self.assertEqual(self.tool_results()[0]['result']['error'], 'unknown_or_disabled_tool')
+        self.assertTrue(all('data:image' not in json.dumps(r[2]) for r in self.http.requests))
+
+    def test_invalid_camera_arguments_never_send_image(self):
+        self.enable_tools('tools_camera_invalid', budget=1, submit=False)
+        self.set_vision(True)
+        self.inject_image(self.image_fixture())
+        self.ask_vision()
+        self.assertEqual(self.tool_results()[0]['result']['error'], 'invalid_arguments')
+        self.assertTrue(all('data:image' not in json.dumps(r[2]) for r in self.http.requests))
+
+    def test_repeated_camera_calls_do_not_duplicate_images(self):
+        self.enable_tools('tools_camera_repeat', submit=False)
+        self.set_vision(True)
+        self.inject_image(self.image_fixture())
+        self.ask_vision()
+        self.assertEqual(len(self.http.requests), 3)
+        for _, _, request in self.http.requests[1:]:
+            images = [part for m in request['messages'] if isinstance(m['content'], list)
+                      for part in m['content'] if part['type'] == 'image_url']
+            self.assertEqual(len(images), 1)
+        self.assertTrue(self.tool_results()[1]['result']['data']['already_provided'])
+        self.assertNotIn('base64', json.dumps(self.bridge.snapshot()))
+        for count in (2, 3):
+            self.wait(lambda: self.bridge.latest_agent['playback'] == 'playing')
+            self.board.player(5)
+            self.wait(lambda: len(self.starts()) == count)
+        self.wait(lambda: self.bridge.latest_agent['playback'] == 'playing')
+        self.board.player(5)
+        self.wait(lambda: self.bridge.latest_agent['reason'] == 'answer_completed')
+        self.http.requests.clear()
+        self.http.mode = 'normal'
+        self.board.say('现在几点')
+        self.wait(lambda: bool(self.http.requests))
+        self.assertNotIn('data:image', json.dumps(self.http.requests[0][2]))
 
     def test_answer_reopens_conversation_without_another_wake(self):
         """Wait for actual playback, accept a follow-up, then expire the idle window."""

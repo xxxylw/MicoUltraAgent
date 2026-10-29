@@ -1,14 +1,21 @@
-# 提问时附带摄像头图片
+# 按需调用摄像头图片工具
 
-当前实现通过百炼 OpenAI 兼容接口，将问题文字和一张 JPEG 放入同一条 user 消息。官方列出 qwen3.8-flash 支持图片输入；真实账号、接入地址和模型对本项目图片请求的结果仍需单独验收。[模型能力](https://platform.qianwenai.com/docs/developer-guides/getting-started/vision-models)、[图片 Base64 输入格式](https://help.aliyun.com/zh/model-studio/vision)。
+当前策略：每个新问题先只发送文字，模型判断需要视觉证据时调用 `get_camera_image`，下一次请求才通过工具结果提供一张 JPEG。已取消“开启后每个问题自动附图”的路径。
 
-## 开关与操作
+百炼支持 tool.content 的 text/image_url 内容数组及 Base64 Data URI，工具结果中的图片必须作为图片内容块，不能把 Base64 塞进普通 JSON 字符串。[官方 Function Calling 说明](https://help.aliyun.com/zh/model-studio/qwen-function-calling)。当前 qwen3.8-flash 支持图片输入，但实际账号的接口接受情况和识别效果仍须现场验证。[模型能力](https://platform.qianwenai.com/docs/developer-guides/getting-started/vision-models)。
 
-默认关闭。Web 聊天区新增“提问时附带摄像头图片（发送至模型）”复选框，启用后先正常唤醒，等待招呼播完，再说问题。唤醒招呼不带图，普通 Partial 和未被处理的 Final 也不会提交图片。
+## 问题与模型行为
 
-复选框通过本地 set_vision 命令更新 C++ Agent 的偏好，不发起模型请求，不操作板端。它仅对后续新问题生效；当前问题已选定的快照保持不变。该运行时开关不自动写入 config/local.json，服务重启后恢复配置值。
+- 问候、闲聊、日期、时间或普通知识问题：按文本和相关事实回答，不请求图片，不附加场景、外貌或人员描述。
+- 物体、颜色、场景、可见文字等确需视觉的问题：调用 get_camera_image，基于工具返回的图片回答当前问题。
+- 只问检测到几张人脸：也可使用 get_face_observation 的检测元数据，不能把跟踪 ID 解释为姓名或身份。
+- 没有图片或工具不可用：明确无法确认画面，不从旧对话想象当前场景。
 
-启动默认值及边界由统一配置控制：
+公共规则集中在 src/conversation_context.cpp 的 policy_，版本 mico-context-v5；用户人设仍在 agent.system_prompt。图片工具的说明、空对象参数 schema、校验与元数据查询位于 src/tools.cpp。ToolSpec.returns_image 标记由 AgentRuntime 在成功调用后提供本轮图片；诊断结果仍只有元数据。
+
+## 开关与配置
+
+Web 复选框改为“允许模型按需查看摄像头（图片发送至模型）”。开启只授权后续问题使用图片工具，不会立即上传或让普通问题自动带图；关闭时不向模型发布该工具，伪造/迟到的调用也不能绕过启用清单。
 
 ```json
 "vision": {
@@ -18,30 +25,25 @@
 }
 ```
 
-max_frame_age_ms 允许 100–5000，max_image_bytes 允许 1024–2097152。CLI 中 enabled=true 会启用本地图片交付，要求视频通道开启；Web 本来就启用了图片交付。配置本身不验证任意模型是否支持图片，开启前应选用支持图片及所需工具调用的模型。
+vision.enabled 控制启动时是否允许图片工具，默认关闭；tools.enabled 还需包含 get_camera_image（已加入默认与示例清单）。Web 运行时设置不自动写入 local.json，且只对后续新问题生效；已开始的问题保留当时的权限和快照。
 
-## 选帧与请求
+max_frame_age_ms 允许 100–5000，max_image_bytes 允许 1024–2097152。CLI 开启 vision 时启用本地图片交付，并要求视频通道开启。Web 原有摄像头预览不受这个工具权限开关影响。
 
-1. 仅在开启时，AgentRuntime 接收并保留最新的一张有界 JPEG；校验板端格式、尺寸、字节数和 JPEG 起止标记，不做图像解码或身份识别。
-2. Runtime 在收到 ASR Final 时冻结当时的最新图片指针，然后 post 对话处理；图片字节不随每次 post 深拷贝。
-3. 只对真正提交的问题检查视频连接代次和图片年龄。默认超过 1.5 秒、无帧、断连、超限或格式不支持时不附图，继续发文字；question_image.attached=false 及原因会给模型和 Web。
-4. 通过 Base64 data URL 将文字和图片组装为 user.content 数组：text 加 image_url，不需要把本机 HTTP 摄像头地址暴露给模型。
-5. 同一问题的工具续轮、无工具收尾与一次格式纠正沿用同一图片；后续实时新帧不会替换该问题中的图。每次续轮请求仍包含同一图片，并非连续视频上传。
+## 数据流程
 
-这是“收到 ASR Final 时最近已收到的帧”，不是音频结束时刻与相机曝光的严格同步帧；板端延迟、ASR 结束等待和网络都会影响其与现场动作的时间差。Web 显示提问时的帧龄和是否附图。
+1. 开启权限时，AgentRuntime 只在本地缓存最新的一张有界 JPEG。
+2. 收到问题的 ASR Final 时冻结最近图片，检查当前连接代次、帧龄和大小；无有效图片则记录 unavailable 原因。这个阶段不编码图片、不上传图片，首条 user.content 始终是文字。
+3. 模型返回原生 get_camera_image 调用后，先校验工具、参数和预算。只在执行成功且本轮图片可用时进行 Base64 编码。
+4. 对应 role=tool 消息包含 tool_call_id，content 数组包含 text 元数据和 image_url 图片。没有图片、非法参数、关闭权限或预算耗尽时只返回文本状态/错误。
+5. 同一问题重复调用时返回 already_provided 元数据，不重复添加图片块；后续请求保留首次工具结果中的同一张图。当前模型上下文最多一个图像块，下一问题仍从纯文本开始。
+6. 回答完整播完或被取消后释放本轮图片上下文，长期历史只保留文字问答。未调用工具的问题不会上传图片。
 
-## 模块与存储
+快照仍是收到 ASR Final 时最近已收到的帧，不是工具执行时持续采集，也不宣称与音频结束和相机曝光严格同步。同一问题中后来的实时画面不会替换快照。模型请求续轮可能重发同一个工具结果，属于同一问题的同图上下文，不是持续视频上传。
 
-- AiuiClient 的 ImageFrame 增加 steady_clock 接收时间，沿用原 epoch。
-- Runtime 为图片订阅一个不发事件的缓存更新回调；ASR 事件 post 时携带冻结的 shared_ptr。板端帧借用只在回调内有效，Agent 自己保存有界副本。
-- AgentRuntime 负责开关、缓存、选帧与编码；只在提交问题时编码，未增加图像工作线程或新顶层模块。
-- ConversationContext::Begin 将本轮图片放入 provider 消息；Continue 更新运行事实并保持该图片，Finish/取消释放本轮消息。长期历史仍只保存文字问答。
-- ModelClient 沿用现有 HTTPS/SSE 传输多模态 messages，不另建上传接口。
+## 上限、日志和验证
 
-图片不写入应用日志或长期对话历史；Web 原有预览与当前问题都需要内存中的图片。vision.snapshot 和 context.snapshot 只含尺寸、字节数、连接代次、帧龄和附图状态，不含 Base64。默认 512KiB 以内的副本与编码是有界 CPU 工作；该路径不 resize 或重新压缩 JPEG，过大的图片直接省略。新增的测试 JPEG 是本地生成的 2×2 单色合成图，不是现场摄像头画面。
+工具共用单问题最多两轮和默认三次调用尝试；get_camera_image 不增加额外执行权限或外部 API。图片格式/大小和提问时新鲜度检查沿用原限制。ConversationContext 将工具交换限制为 64KiB 非图片内容加一张有界 JPEG Data URI，不因图片而放开普通工具文本上限。
 
-开启后，图片会随问题发送给所配置的模型服务；后续工具回合也可能重发同一图。关闭只影响后续问题，已经发出的当前问题图片无法撤回。
+vision.snapshot、tool.result、context.snapshot 只记录元数据，不包含图片/Base64；图片只出现在发送给模型的本轮工具消息中，不写应用日志或长期历史。关闭权限不会撤回已经发送的当前问题图片。
 
-## 验证边界
-
-本机模拟测试检查开关、真实 JPEG 的 Base64 解码一致性、旧帧/超大帧省略、重新开启需新帧、同轮图片固定、文字历史不保留图片、Web 布尔命令和未启用时纯文本。测试结果见 stage4-validation.md。本机协议测试不能证明实际百炼账号已接受图片，或者模型看图结论正确；真实识别须用户开启后现场验证。
+测试使用合成 2×2 JPEG 和本机模拟模型，检查开启权限但普通问题仍纯文本、首请求无图、工具结果可解码、关闭/非法参数不传图、重复调用不重复添加图片、换轮后不带旧图片及过期/超限处理。实际模型是否选择合适的工具以及回答是否自然仍需现场验收。
