@@ -53,7 +53,7 @@ std::string Normalize(std::string text) {
 AgentRuntime::AgentRuntime(boost::asio::io_context& io, const Config& config, AiuiClient& board,
                            ModelClient& model, Sink sink)
     : io_(io), config_(config), board_(board), model_(model), sink_(std::move(sink)),
-      wake_timer_(io), playback_timer_(io), turn_timer_(io), context_(config), vision_enabled_(config.vision_enabled) {}
+      wake_timer_(io), playback_timer_(io), turn_timer_(io), context_(config) {}
 
 bool AgentRuntime::Wake(const std::string& text) const {
     const auto normalized = Normalize(text), name = Normalize(config_.agent_name);
@@ -75,7 +75,7 @@ void AgentRuntime::Emit(const std::string& phase, const std::string& reason) {
         {"name", config_.agent_name}, {"wake_aliases", config_.wake_aliases}, {"enabled", config_.llm_enabled},
         {"model", config_.llm_model}, {"model_generating", generating_}, {"greeting", greeting_},
         {"playback", idle_ ? "idle" : submitted_ ? (began_ ? "playing" : "pending") : "unknown"},
-        {"requires_idle_confirmation", fence_}, {"queued_sentences", queue_.size()}, {"vision_enabled", vision_enabled_}, {"wake_timeout_ms", config_.wake_timeout_ms}});
+        {"requires_idle_confirmation", fence_}, {"queued_sentences", queue_.size()}, {"wake_timeout_ms", config_.wake_timeout_ms}});
 }
 
 void AgentRuntime::Cancel(bool stop_audio) {
@@ -144,7 +144,7 @@ void AgentRuntime::StartModel(const std::string& question, bool greeting, std::s
         if (!e && !stopped_ && turn == turn_ && generating_) ModelResult(turn, "error", "model_timeout");
     });
     try {
-        question_vision_enabled_ = !greeting && vision_enabled_;
+        question_vision_enabled_ = !greeting && config_.vision_enabled && config_.faces_enabled;
         question_frame_.reset();
         question_image_ = {{"available", false}, {"attached", false},
             {"reason", greeting ? "greeting" : "disabled"}};
@@ -161,7 +161,7 @@ void AgentRuntime::StartModel(const std::string& question, bool greeting, std::s
                 } else question_image_["reason"] = "stale_frame";
             }
         }
-        sink_("vision.snapshot", {{"turn_id", turn}, {"enabled", vision_enabled_}, {"image", question_image_}});
+        sink_("vision.snapshot", {{"turn_id", turn}, {"enabled", config_.vision_enabled}, {"image", question_image_}});
         (void)context_.Begin(turn, question_, DeviceSnapshot());
         RequestStep(!greeting && !AvailableTools().empty());
     } catch (const std::exception&) { ModelResult(turn, "error", "model_start_failed"); }
@@ -396,7 +396,7 @@ void AgentRuntime::OnConnection(const ConnectionEvent& event) {
 }
 
 void AgentRuntime::OnImage(const ImageFrame& event) {
-    if (stopped_ || !vision_enabled_ || event.epoch < video_epoch_) return;
+    if (stopped_ || !config_.vision_enabled || event.epoch < video_epoch_) return;
     // Do not reuse an older frame when the latest payload is unsupported or too large.
     latest_image_.reset();
     if (event.format != 1 || event.width <= 0 || event.height <= 0 || event.bytes.size() < 4 ||
@@ -407,15 +407,7 @@ void AgentRuntime::OnImage(const ImageFrame& event) {
 }
 
 std::shared_ptr<const ImageFrame> AgentRuntime::QuestionImage() const {
-    return vision_enabled_ ? latest_image_ : nullptr;
-}
-
-nlohmann::json AgentRuntime::SetVision(bool enabled) {
-    if (enabled && !config_.faces_enabled) throw std::invalid_argument("video channel is disabled");
-    if (vision_enabled_ != enabled) latest_image_.reset();
-    vision_enabled_ = enabled;
-    Emit(phase_, "vision_setting_changed");
-    return {{"vision_enabled", vision_enabled_}};
+    return config_.vision_enabled ? latest_image_ : nullptr;
 }
 
 void AgentRuntime::OnFaces(const FaceFrame& event) {

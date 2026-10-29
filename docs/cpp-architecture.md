@@ -259,3 +259,7 @@ AgentRuntime::Pump 在回答已生成、短句队列为空且最后一次播放�
 替换此前自动附图入口：ConversationContext::Begin 只接受文字/参考资料，不再接受 image_data_url；首个模型请求始终无图片。AgentRuntime 在提问时只保存本地快照与可用性，AvailableTools 根据本轮视觉权限过滤 get_camera_image。注册表用 ToolSpec.returns_image 标记该工具，read 函数仅返回元数据；校验和执行成功后才由 AgentRuntime 编码，并为对应 tool_call_id 生成含 text/image_url 的 tool.content 数组。日志只使用元数据结果，不使用该多模态内容。
 
 同一问题最多添加一个图像块；重复调用返回 already_provided，后续请求仍持有第一次图像结果。Context 的工具文本仍限 64KiB，另单独计数并限制一个图像 Data URI；Finish/Cancel 清理当前交换，历史只有文字。视觉权限只影响后续问题，普通问题不再因开启权限就上传图片。公共 prompt v5 要求聚焦当前请求，仅在确需视觉时调用图片工具，禁止在无关回答补充画面描述。最新操作见 vision-input.md。
+
+### 2026-10-29：移除 Web 摄像头权限开关
+
+移除 AgentRuntime::SetVision、可变运行时权限和 set_vision Web 命令。vision.enabled 启动配置默认 true；结合视频通道及 tools.enabled 决定图片工具是否可用。Web 只显示 vision.snapshot 状态。首请求纯文本、工具调用后才附图及单题快照边界保持不变。CLI 图片交付仍由 --images/video.receive_images 控制，允许纯语音启动。

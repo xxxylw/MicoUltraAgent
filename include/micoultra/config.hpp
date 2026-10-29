@@ -36,7 +36,7 @@ struct Config {
         "get_face_observation", "get_agent_status", "get_connection_statistics", "get_camera_image"};
     int tool_max_calls = 3;
     int tool_max_rounds = 2;
-    bool vision_enabled = false;
+    bool vision_enabled = true;
     int vision_max_frame_age_ms = 1500;
     int vision_max_image_bytes = 524288;
     std::string system_prompt = "You are a helpful robot assistant. Reply briefly in the user's language. Keep spoken replies free of JSON and Markdown.";

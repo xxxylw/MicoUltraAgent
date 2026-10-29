@@ -27,8 +27,6 @@ class AgentRuntime {
     void OnImage(const ImageFrame& event);
     /// Freeze the latest image pointer at ASR receipt, before posting dialogue work.
     std::shared_ptr<const ImageFrame> QuestionImage() const;
-    /// Affect future questions only. Current-turn images cannot be recalled after sending.
-    nlohmann::json SetVision(bool enabled);
     /// Manual speech cancels dialogue; confirm_idle is an operator observation, not an ACK.
     nlohmann::json Command(const std::string& action, const std::string& text);
     /// Cancel timers, model and old turns before releasing the I/O work guard.
@@ -69,7 +67,6 @@ class AgentRuntime {
     bool tool_notice_ = false, repaired_ = false;
     std::string draft_;
     std::optional<FaceFrame> latest_faces_;
-    bool vision_enabled_ = false;
     std::shared_ptr<const ImageFrame> latest_image_, question_frame_;
     bool question_vision_enabled_ = false;
     nlohmann::json question_image_ = {{"attached", false}, {"reason", "not_requested"}};

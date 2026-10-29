@@ -66,10 +66,6 @@ int run(const Options& options) {
     if (options.web_stdio) {
         web_bridge = std::make_unique<detail::StdioBridge>(io, [&](const nlohmann::json& command) {
             const auto action = command.at("action").get<std::string>();
-            if (action == "set_vision") {
-                if (stopping || !agent) throw std::runtime_error("agent unavailable");
-                return agent->SetVision(command.at("enabled").get<bool>());
-            }
             if (stopping || !client || !control_ready) throw std::runtime_error("board unavailable");
             if (agent && (config.llm_enabled || action == "confirm_idle"))
                 return agent->Command(action, command.value("text", std::string{}));

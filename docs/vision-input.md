@@ -13,21 +13,21 @@
 
 公共规则集中在 src/conversation_context.cpp 的 policy_，版本 mico-context-v5；用户人设仍在 agent.system_prompt。图片工具的说明、空对象参数 schema、校验与元数据查询位于 src/tools.cpp。ToolSpec.returns_image 标记由 AgentRuntime 在成功调用后提供本轮图片；诊断结果仍只有元数据。
 
-## 开关与配置
+## 配置
 
-Web 复选框改为“允许模型按需查看摄像头（图片发送至模型）”。开启只授权后续问题使用图片工具，不会立即上传或让普通问题自动带图；关闭时不向模型发布该工具，伪造/迟到的调用也不能绕过启用清单。
+Web 不再提供权限开关或 set_vision 命令，只显示本轮图片是否已提供。模型默认可以调用 get_camera_image；工具调用前不上传图片。
 
 ```json
 "vision": {
-  "enabled": false,
+  "enabled": true,
   "max_frame_age_ms": 1500,
   "max_image_bytes": 524288
 }
 ```
 
-vision.enabled 控制启动时是否允许图片工具，默认关闭；tools.enabled 还需包含 get_camera_image（已加入默认与示例清单）。Web 运行时设置不自动写入 local.json，且只对后续新问题生效；已开始的问题保留当时的权限和快照。
+vision.enabled 是启动配置，默认 true；不支持视觉的部署可设为 false。tools.enabled 仍需包含 get_camera_image（已加入默认与示例清单），视频通道关闭时不发布图片工具。
 
-max_frame_age_ms 允许 100–5000，max_image_bytes 允许 1024–2097152。CLI 开启 vision 时启用本地图片交付，并要求视频通道开启。Web 原有摄像头预览不受这个工具权限开关影响。
+max_frame_age_ms 允许 100–5000，max_image_bytes 允许 1024–2097152。Web 自动接收本地图片供预览和快照；CLI 需要 --images on 或 video.receive_images=true 才能缓存图片。仅开启 vision 不改变 CLI 的图片交付设置，也不禁止纯语音运行。
 
 ## 数据流程
 

@@ -87,16 +87,11 @@ async def main():
   assert await js("document.getElementById('tts-text').value===''")
   await js("document.getElementById('stop').click()")
   commands=await js('window.commands.map(c=>c.action)');assert commands==['speak','stop'],commands
-  await js("state.pending.clear();handle({event:'agent.state',turn_id:880,phase:'idle',name:'MICO',enabled:true,vision_enabled:false});$('vision-enabled').click();")
-  await asyncio.sleep(.1)
   vision=await js("""(()=>{
-    const command=window.commands.at(-1);
-    handle({event:'agent.state',turn_id:880,phase:'idle',name:'MICO',enabled:true,vision_enabled:true});
-    handle({event:'web.command',action:'set_vision',request_id:command.request_id,ok:true,result:{vision_enabled:true}});
     handle({event:'vision.snapshot',turn_id:880,image:{attached:true,width:2,height:2,age_ms_at_question:50}});
-    return {action:command.action,enabled:command.enabled,checked:$('vision-enabled').checked,disabled:$('vision-enabled').disabled,text:$('vision-status').textContent};
+    return {toggleAbsent:$('vision-enabled')===null,text:$('vision-status').textContent};
   })()""")
-  assert vision['action']=='set_vision' and vision['enabled'] and vision['checked'] and not vision['disabled'] and '2×2' in vision['text'],vision
+  assert vision['toggleAbsent'] and '2×2' in vision['text'],vision
   model=await js("""(()=>{
     handle({event:'agent.state',turn_id:901,phase:'thinking',name:'MICO',enabled:true,requires_idle_confirmation:false});
     handle({event:'model.delta',turn_id:901,text:'第一段'});
@@ -132,7 +127,7 @@ async def main():
   mobile=await js('({width:innerWidth,scroll:document.documentElement.scrollWidth})');assert mobile['scroll']<=mobile['width'],mobile
   await save_screenshot('mobile.png')
   assert not errors,errors
-  print(json.dumps({'real_board':real,'mocked_vision_toggle':vision,'synthetic_browser_checks':results,'synthetic_face_overlay':overlay,'speaker_matching':speaker,'streaming_model_ui':model,'chat_bubble_layout':layout,'restored_dialogue':restored,'stale_overlay_cleared':True,'mocked_commands':commands,'disconnect_clears_ui':disconnected,'mobile':mobile,'javascript_exceptions':len(errors)},ensure_ascii=False))
+  print(json.dumps({'real_board':real,'camera_status_ui':vision,'synthetic_browser_checks':results,'synthetic_face_overlay':overlay,'speaker_matching':speaker,'streaming_model_ui':model,'chat_bubble_layout':layout,'restored_dialogue':restored,'stale_overlay_cleared':True,'mocked_commands':commands,'disconnect_clears_ui':disconnected,'mobile':mobile,'javascript_exceptions':len(errors)},ensure_ascii=False))
  async with websockets.connect(browser_url,proxy=None) as browser:
   await browser.send(json.dumps({'id':2,'method':'Target.closeTarget','params':{'targetId':target}}))
   await browser.recv()

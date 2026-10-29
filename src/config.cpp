@@ -240,10 +240,6 @@ Options parse_options(const std::vector<std::string>& arguments) {
         if (!result.config.faces_enabled) throw std::invalid_argument("web requires face channel");
         result.config.receive_images = true;
     }
-    if (result.config.vision_enabled) {
-        if (!result.config.faces_enabled) throw std::invalid_argument("vision requires video channel");
-        result.config.receive_images = true;
-    }
     validate(result.config);
     return result;
 }

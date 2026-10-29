@@ -276,9 +276,18 @@ class DialogueTests(unittest.TestCase):
     def tool_results(self):
         return [e for e in self.bridge.snapshot()['history'] if e['event'] == 'tool.result']
 
-    def set_vision(self, enabled):
-        self.bridge.command({'action': 'set_vision', 'enabled': enabled})
-        self.wait(lambda: self.bridge.latest_agent.get('vision_enabled') is enabled)
+    def restart_camera_config(self, enabled):
+        """Deployment configuration remains testable without a runtime web permission API."""
+        self.bridge.close()
+        self.config['vision']['enabled'] = enabled
+        path = self.root / 'camera-config.json'
+        path.write_text(json.dumps(self.config))
+        self.bridge = panel.Bridge([EXECUTABLE, '--web-stdio', '--config', str(path)], self.root / 'camera.jsonl')
+        self.wait(lambda: self.bridge.connections.get('control', {}).get('ready'))
+        self.wait(lambda: self.bridge.latest_agent is not None)
+        self.bridge.command({'action': 'confirm_idle'})
+        self.wait(lambda: self.bridge.latest_agent['reason'] == 'operator_confirmed_idle')
+        self.greet()
 
     def image_fixture(self, name='red'):
         return (Path(__file__).parent / 'fixtures' / f'vision-{name}.jpg').read_bytes()
@@ -298,9 +307,8 @@ class DialogueTests(unittest.TestCase):
         self.wait(lambda: self.bridge.latest_model and self.bridge.latest_model['done']
                   and self.bridge.latest_model['turn_id'] == self.bridge.latest_agent['turn_id'])
 
-    def test_enabled_camera_permission_keeps_normal_requests_text_only(self):
+    def test_camera_is_available_by_default_and_normal_requests_are_text_only(self):
         self.enable_tools('normal', submit=False)
-        self.set_vision(True)
         self.inject_image(self.image_fixture())
         previous = self.bridge.latest_agent['turn_id']
         self.board.say('介绍一下你的功能')
@@ -311,17 +319,16 @@ class DialogueTests(unittest.TestCase):
         self.assertIn('get_camera_image', [t['function']['name'] for t in self.http.requests[0][2]['tools']])
         self.assertIn('Do not add camera descriptions', self.http.requests[0][2]['messages'][0]['content'])
 
-    def test_question_image_is_opt_in(self):
+    def test_question_image_is_not_sent_without_a_tool_call(self):
         """Seeing a JPEG in the panel does not enable sending it to the model."""
         self.greet()
         self.inject_image(self.image_fixture())
         self.ask_vision()
         self.assertIsInstance(self.http.requests[-1][2]['messages'][-1]['content'], str)
-        self.assertEqual(self.bridge.latest_vision['image']['reason'], 'disabled')
+        self.assertFalse(self.bridge.latest_vision['image']['attached'])
 
     def test_question_image_is_provided_only_after_camera_tool(self):
         self.enable_tools('tools_camera', budget=1, submit=False)
-        self.set_vision(True)
         image = self.image_fixture()
         self.inject_image(image)
         self.ask_vision()
@@ -346,7 +353,6 @@ class DialogueTests(unittest.TestCase):
         self.bridge.command({'action': 'confirm_idle'})
         self.wait(lambda: self.bridge.latest_agent['reason'] == 'operator_confirmed_idle')
         self.greet()
-        self.set_vision(True)
         image = self.image_fixture('red')
         self.inject_image(image)
         self.http.mode = 'tools_vision'
@@ -366,19 +372,17 @@ class DialogueTests(unittest.TestCase):
         self.assertEqual(len(urls), 1)
         self.assertTrue(all(base64.b64decode(url.split(',', 1)[1]) == image for url in urls))
 
-    def test_enabling_vision_requires_a_new_frame(self):
+    def test_restart_does_not_reuse_cached_camera_frame(self):
         self.enable_tools('tools_camera', budget=1, submit=False)
-        self.set_vision(True)
         self.inject_image(self.image_fixture())
-        self.set_vision(False)
-        self.set_vision(True)
+        self.restart_camera_config(False)
+        self.restart_camera_config(True)
         self.ask_vision()
         self.assertFalse(self.bridge.latest_vision['image']['attached'])
         self.assertIsInstance(self.http.requests[-1][2]['messages'][-1]['content'], str)
 
     def test_oversize_question_image_is_omitted(self):
         self.enable_tools('tools_camera', budget=1, submit=False)
-        self.set_vision(True)
         image = self.image_fixture()
         self.inject_image(image[:-2] + b'x' * (512 * 1024) + image[-2:])
         self.ask_vision()
@@ -387,7 +391,6 @@ class DialogueTests(unittest.TestCase):
 
     def test_stale_question_image_is_omitted(self):
         self.enable_tools('tools_camera', budget=1, submit=False)
-        self.set_vision(True)
         self.inject_image(self.image_fixture())
         time.sleep(.4)
         self.ask_vision()
@@ -396,6 +399,7 @@ class DialogueTests(unittest.TestCase):
 
     def test_camera_tool_is_not_available_when_vision_is_off(self):
         self.enable_tools('tools_camera', budget=1, submit=False)
+        self.restart_camera_config(False)
         self.inject_image(self.image_fixture())
         self.ask_vision()
         self.assertNotIn('get_camera_image', [t['function']['name'] for t in self.http.requests[0][2]['tools']])
@@ -404,7 +408,6 @@ class DialogueTests(unittest.TestCase):
 
     def test_invalid_camera_arguments_never_send_image(self):
         self.enable_tools('tools_camera_invalid', budget=1, submit=False)
-        self.set_vision(True)
         self.inject_image(self.image_fixture())
         self.ask_vision()
         self.assertEqual(self.tool_results()[0]['result']['error'], 'invalid_arguments')
@@ -412,7 +415,6 @@ class DialogueTests(unittest.TestCase):
 
     def test_repeated_camera_calls_do_not_duplicate_images(self):
         self.enable_tools('tools_camera_repeat', submit=False)
-        self.set_vision(True)
         self.inject_image(self.image_fixture())
         self.ask_vision()
         self.assertEqual(len(self.http.requests), 3)

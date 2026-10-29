@@ -60,18 +60,19 @@ class CliTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2)
             self.assertNotIn('private-secret', result.stdout + result.stderr)
 
-    def test_vision_config_enables_image_delivery(self):
+    def test_camera_defaults_and_web_image_delivery(self):
         """Vision is opt-in and requires actual local image delivery."""
         defaults = json.loads(self.invoke('--check-config').stdout)
-        self.assertFalse(defaults['vision']['enabled'])
+        self.assertTrue(defaults['vision']['enabled'])
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'vision.json'
             path.write_text(json.dumps({'vision': {'enabled': True}}))
-            result = self.invoke('--config', str(path), '--check-config')
+            result = self.invoke('--config', str(path), '--web-stdio', '--check-config')
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertTrue(json.loads(result.stdout)['video']['receive_images'])
             result = self.invoke('--config', str(path), '--faces', 'off', '--check-config')
-            self.assertEqual(result.returncode, 2)
+            self.assertEqual(result.returncode, 0)
+            self.assertFalse(json.loads(result.stdout)['video']['enabled'])
 
     def test_invalid_cli(self):
         """Check invalid options return exit code 2."""

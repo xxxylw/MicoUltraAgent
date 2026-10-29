@@ -197,10 +197,8 @@ class Bridge:
     def command(self, value):
         """Validate and submit once; a disconnected child never queues commands."""
         action = value.get('action')
-        if action not in ('speak', 'stop', 'marker', 'confirm_idle', 'set_vision'):
+        if action not in ('speak', 'stop', 'marker', 'confirm_idle'):
             raise ValueError('Unsupported action')
-        if action == 'set_vision' and type(value.get('enabled')) is not bool:
-            raise ValueError('Vision enabled must be a boolean')
         text = value.get('text', '')
         if not isinstance(text, str) or len(text.encode()) > 16000:
             raise ValueError('Text must be at most 16000 UTF-8 bytes')
@@ -214,7 +212,7 @@ class Bridge:
         with self.command_lock:
             with self.condition:
                 ready = self.connections.get('control', {}).get('ready', False)
-            if not self.alive or self.process.poll() is not None or (not ready and action != 'set_vision'):
+            if not self.alive or self.process.poll() is not None or not ready:
                 raise ValueError('Board is not connected')
             self.process.stdin.write((json.dumps(value, ensure_ascii=False) + '\n').encode())
             self.process.stdin.flush()

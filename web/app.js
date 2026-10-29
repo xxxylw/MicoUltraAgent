@@ -9,8 +9,6 @@ const phaseNames={submitted:'已提交 · 等待反馈',stop_submitted:'停止�
 function chip(id,text,good){$(id).textContent=text;$(id).className='chip '+(good?'good':'');}
 function controls(){
   $('speak').disabled=$('stop').disabled=!(state.web&&state.control);
-  $('vision-enabled').disabled=!(state.web&&state.agent)||[...state.pending.values()].some(v=>v.action==='set_vision');
-  $('vision-enabled').checked=Boolean(state.agent?.vision_enabled);
   $('confirm-idle').disabled=!(state.web&&state.control)||Boolean(state.agent?.model_generating)||['pending','playing'].includes(state.agent?.playback);
 }
 function setWeb(connected){state.web=connected;$('web-state').textContent=connected?'面板已连接':'面板连接中断';$('web-state').className='status '+(connected?'good':'bad');controls();}
@@ -165,7 +163,7 @@ function handle(e){
   }
   if(e.event==='web.command'){
     const pending=state.pending.get(e.request_id);state.pending.delete(e.request_id);
-    if(e.ok){$('command-feedback').textContent=e.action==='set_vision'?`视觉工具权限已${e.result.vision_enabled?'开启':'关闭'}，对后续问题生效`:e.action==='confirm_idle'?'已确认播放空闲，请先唤醒，再单独提问':'设备客户端已提交命令 '+e.result.command_id;
+    if(e.ok){$('command-feedback').textContent=e.action==='confirm_idle'?'已确认播放空闲，请先唤醒，再单独提问':'设备客户端已提交命令 '+e.result.command_id;
       if(pending?.action==='speak')message(pending.text,'手动播报','测试文字',e.request_id,true,e);
     }else $('command-feedback').textContent=e.error||'命令失败';
     controls();timeline(e,`命令 ${e.action||''} · ${e.ok?'已提交':'失败'}`);return;
@@ -194,13 +192,13 @@ document.addEventListener('visibilitychange',()=>{
   else connectEvents();
 });
 window.addEventListener('pagehide',()=>{events?.close();frameController?.abort();});
-async function command(action,text='',extra={}){
+async function command(action,text=''){
   const request_id=crypto.randomUUID();
   if(state.pending.size>=32){$('command-feedback').textContent='待处理命令过多，请等待';return false;}
   if(action!=='marker')state.pending.set(request_id,{action,text,deadline:performance.now()+10000});
   controls();
   try{
-    const response=await fetch('/api/command',{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(4000),body:JSON.stringify({action,text,request_id,...extra})});
+    const response=await fetch('/api/command',{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(4000),body:JSON.stringify({action,text,request_id})});
     const result=await response.json();if(!response.ok)throw new Error(result.error||'请求失败');
     if(action==='marker')$('command-feedback').textContent='已记录现场标记';
     return true;
@@ -219,7 +217,6 @@ $('tts-text').addEventListener('keydown',event=>{
   event.preventDefault();
   if(!$('speak').disabled)$('speak-form').requestSubmit();
 });
-$('vision-enabled').onchange=()=>command('set_vision','',{enabled:$('vision-enabled').checked});
 $('stop').onclick=()=>command('stop');
 $('confirm-idle').onclick=()=>command('confirm_idle');
 document.querySelectorAll('[data-marker]').forEach(button=>button.onclick=()=>command('marker',button.dataset.marker));
