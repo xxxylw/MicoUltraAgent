@@ -142,3 +142,21 @@ Web 已重启至本次 build-gcc12/micoultra-agent，/api/state HTTP 200，contr
 新增真实 IPC/模拟板端回归验证空格清理、显示原文保留、实际提交诊断，以及混合英文、小数、版本号、编号和分隔数字。构建和最终测试结果附后；本次未向实体设备主动发送测试语音，也没有进行录音或声学 A/B，不宣称听感已验收。
 
 最终验证：GCC 12 增量构建通过；ctest --test-dir build-gcc12 -R '^agent_dialogue$' --output-on-failure 1/1 通过，其中 21 个对话集成用例均通过，包含原始空格回放、混合格式与既有工具/取消/串行播放。Python 语法与 git diff --check 通过。没有追加无关硬件或外部模型测试。
+
+## 2026-10-29：更多空格样本，等待用户亲自构建
+
+对照现有日志样本：“你好！我是 Mico。”、“现在是 2026 年 10 月 29 日星期四，下午 3 点 27 分左右（上海时间）。”和人数回答。最新源码将 TTS 清理范围从汉字/数字之间扩大到句首句尾、汉字之间及汉字/英文之间的空格或 Tab。保留英文词间、分隔数字间的空格及数字内部格式；显示/记忆原文不变。
+
+更新混合英文/编号用例预期，新增姓名、日期、时间和句首尾空格用例。仅 git diff --check 与 Python 语法检查通过；根据用户明确要求，没有执行 build、CTest 或 Web 重启，因此不宣称此次 C++ 修改已编译/运行通过，工作区改动待用户验证后再提交。完整手动步骤见 build-workflow.md。
+
+## 2026-10-29：提问附图与开关
+
+用户要求将提问当时的画面送给有视觉能力的模型，并选择由助手完成 build、测试及 Web 重启。新增默认关闭的 vision 配置（enabled/max_frame_age_ms/max_image_bytes）和 Web 复选框；本地 set_vision 只影响后续问题，不持久化配置，不自动请求模型。开启后 Runtime 在 ASR Final 入口冻结最近 JPEG 指针，AgentRuntime 检查视频连接、epoch、新鲜度与大小后编码。默认 1500ms/512KiB，不支持或缺失则明确标记未附图并继续文字问题。
+
+ImageFrame 沿用 epoch 并增加 steady_clock 接收时间。图片缓存仅在开启时保留一个有界副本；图片回调不发事件，避免嵌套分发或逐帧 post 大字节缓冲。问题 messages 采用 user.content 的 text/image_url 数组及 JPEG data URL；同一问题的工具续轮固定同图。ConversationContext 的历史 pending 仍保留纯文字，图片不进入应用日志或长期历史；vision.snapshot 仅含元数据。没有相机/音频严格同步或模型身份识别能力的新增声明，详见 vision-input.md。
+
+验证：GCC 12 构建成功。全套回归中其他 12 组均通过；新增“同轮固定图片”用例最初复用了视频协议 ID 并未等待 Web 10fps 限流，修正为唯一 ID 与明确等待后，agent_dialogue 定向复测 1/1 通过（28 个集成用例）。覆盖默认纯文本、开启后 Base64 与合成 JPEG 字节一致、过期/超限省略、重新开启需新帧、提问后新图不替换续轮原图、快照/历史不含 Base64；上下文、CLI 和 Web 布尔命令测试均通过。此前待验证的中文/英文姓名及日期空格扩展也已随本次对话回归通过。
+
+隔离 Chrome 用 /usr/bin/python3 web/test_browser.py --debug-port 9227 --skip-screenshots 检查：复选框提交布尔值、状态回显、既有流式气泡/转义/取消/恢复、人脸叠框、390px 布局均通过，JS 异常 0。浏览器 POST 命令全被拦截，没有启用真实上传；截图已禁用。使用的两张 2×2 单色 JPEG 为合成测试资产，不是现场摄像头画面。Python/JS 语法及 git diff --check 通过。
+
+新版 Web 已运行，HTTP /api/state 正常，语音/视频 ready=true，生效 vision.enabled=false、max_frame_age_ms=1500、max_image_bytes=524288；未改用户私密配置或主动调用真实百炼，未将真实摄像头图像发给模型。实际模型接受图片及识别效果仍待用户勾选后现场验收。开关旁明确说明发送至模型，旧 stop 后 unknown 的人工空闲确认限制保留。

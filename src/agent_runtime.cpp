@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <stdexcept>
+#include <openssl/evp.h>
 
 namespace flexiv::micoultra {
 namespace {
@@ -24,10 +25,9 @@ std::string SpeechText(const std::string& text) {
         while (end < text.size() && (text[end] == ' ' || text[end] == '\t')) ++end;
         auto previous = i == 0 ? 0 : i - 1;
         while (previous > 0 && (static_cast<unsigned char>(text[previous]) & 0xc0) == 0x80) --previous;
-        const auto digit = [](char c) { return c >= '0' && c <= '9'; };
-        // Remove only Han/number gaps, preserving English, identifiers and numeric separators.
-        const bool remove = i > 0 && end < text.size() &&
-            ((HanAt(text, previous) && digit(text[end])) || (digit(text[i - 1]) && HanAt(text, end)));
+        // Trim sentence edges and gaps beside Han characters; keep English word boundaries.
+        const bool remove = i == 0 || end == text.size() ||
+            HanAt(text, previous) || HanAt(text, end);
         if (!remove) result.append(text, i, end - i);
         i = end;
     }
@@ -53,7 +53,7 @@ std::string Normalize(std::string text) {
 AgentRuntime::AgentRuntime(boost::asio::io_context& io, const Config& config, AiuiClient& board,
                            ModelClient& model, Sink sink)
     : io_(io), config_(config), board_(board), model_(model), sink_(std::move(sink)),
-      wake_timer_(io), playback_timer_(io), turn_timer_(io), context_(config) {}
+      wake_timer_(io), playback_timer_(io), turn_timer_(io), context_(config), vision_enabled_(config.vision_enabled) {}
 
 bool AgentRuntime::Wake(const std::string& text) const {
     const auto normalized = Normalize(text), name = Normalize(config_.agent_name);
@@ -75,7 +75,7 @@ void AgentRuntime::Emit(const std::string& phase, const std::string& reason) {
         {"name", config_.agent_name}, {"wake_aliases", config_.wake_aliases}, {"enabled", config_.llm_enabled},
         {"model", config_.llm_model}, {"model_generating", generating_}, {"greeting", greeting_},
         {"playback", idle_ ? "idle" : submitted_ ? (began_ ? "playing" : "pending") : "unknown"},
-        {"requires_idle_confirmation", fence_}, {"queued_sentences", queue_.size()}});
+        {"requires_idle_confirmation", fence_}, {"queued_sentences", queue_.size()}, {"vision_enabled", vision_enabled_}});
 }
 
 void AgentRuntime::Cancel(bool stop_audio) {
@@ -110,7 +110,7 @@ void AgentRuntime::WaitForQuestion(const std::string& reason) {
     });
 }
 
-void AgentRuntime::OnAsr(const AsrResult& event) {
+void AgentRuntime::OnAsr(const AsrResult& event, std::shared_ptr<const ImageFrame> image) {
     if (stopped_ || !config_.llm_enabled || !connected_ || event.epoch != epoch_ || !event.final || event.text.empty()) return;
     const auto input = [&](const char* kind) {
         sink_("agent.input", {{"epoch", event.epoch}, {"session_id", event.session_id},
@@ -125,10 +125,10 @@ void AgentRuntime::OnAsr(const AsrResult& event) {
     }
     if (!waiting_) { input(generating_ || done_ || submitted_ ? "ignored_busy" : "ignored_asleep"); return; }
     input("question");
-    StartModel(event.text, false);
+    StartModel(event.text, false, std::move(image));
 }
 
-void AgentRuntime::StartModel(const std::string& question, bool greeting) {
+void AgentRuntime::StartModel(const std::string& question, bool greeting, std::shared_ptr<const ImageFrame> image) {
     ++turn_;
     waiting_ = false; wake_timer_.cancel();
     greeting_ = greeting;
@@ -144,7 +144,28 @@ void AgentRuntime::StartModel(const std::string& question, bool greeting) {
         if (!e && !stopped_ && turn == turn_ && generating_) ModelResult(turn, "error", "model_timeout");
     });
     try {
-        (void)context_.Begin(turn, question_, DeviceSnapshot());
+        question_image_ = {{"attached", false}, {"reason", greeting ? "greeting" : "disabled"}};
+        std::string image_url;
+        if (!greeting && vision_enabled_) {
+            question_image_["reason"] = "no_fresh_frame";
+            if (image && video_connected_ && image->epoch == video_epoch_) {
+                const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now() - image->received_at).count();
+                question_image_["age_ms_at_question"] = age;
+                if (age >= 0 && age <= config_.vision_max_frame_age_ms) {
+                    std::string encoded(4 * ((image->bytes.size() + 2) / 3) + 1, '\0');
+                    const auto count = EVP_EncodeBlock(reinterpret_cast<unsigned char*>(encoded.data()),
+                        image->bytes.data(), static_cast<int>(image->bytes.size()));
+                    if (count < 0) throw std::runtime_error("image_encoding_failed");
+                    encoded.resize(static_cast<std::size_t>(count));
+                    image_url = "data:image/jpeg;base64," + encoded;
+                    question_image_.update({{"attached", true}, {"reason", "attached"}, {"epoch", image->epoch},
+                        {"width", image->width}, {"height", image->height}, {"bytes", image->bytes.size()}});
+                } else question_image_["reason"] = "stale_frame";
+            }
+        }
+        sink_("vision.snapshot", {{"turn_id", turn}, {"enabled", vision_enabled_}, {"image", question_image_}});
+        (void)context_.Begin(turn, question_, DeviceSnapshot(), {}, image_url);
         RequestStep(!greeting && !config_.enabled_tools.empty());
     } catch (const std::exception&) { ModelResult(turn, "error", "model_start_failed"); }
 }
@@ -153,7 +174,7 @@ nlohmann::json AgentRuntime::DeviceSnapshot() const {
     return {{"control_connected", connected_}, {"control_epoch", epoch_},
         {"video_connected", video_connected_}, {"video_epoch", video_epoch_},
         {"playback", idle_ ? "idle" : submitted_ ? (began_ ? "playing" : "pending") : "unknown"},
-        {"requires_idle_confirmation", fence_}};
+        {"requires_idle_confirmation", fence_}, {"question_image", question_image_}};
 }
 
 void AgentRuntime::RequestStep(bool planning) {
@@ -337,6 +358,8 @@ void AgentRuntime::OnConnection(const ConnectionEvent& event) {
     if (stopped_) return;
     if (event.channel == "faces") {
         if (!event.ready || video_epoch_ != event.epoch) latest_faces_.reset();
+        if (latest_image_ && (latest_image_->epoch < event.epoch || (!event.ready && latest_image_->epoch == event.epoch)))
+            latest_image_.reset();
         video_connected_ = event.ready; video_epoch_ = event.epoch; return;
     }
     if (event.channel != "control") return;
@@ -345,6 +368,29 @@ void AgentRuntime::OnConnection(const ConnectionEvent& event) {
     }
     epoch_ = event.epoch; connected_ = event.ready;
     Emit("idle", connected_ ? "connected_playback_unknown" : "control_disconnected");
+}
+
+void AgentRuntime::OnImage(const ImageFrame& event) {
+    if (stopped_ || !vision_enabled_ || event.epoch < video_epoch_) return;
+    // Do not reuse an older frame when the latest payload is unsupported or too large.
+    latest_image_.reset();
+    if (event.format != 1 || event.width <= 0 || event.height <= 0 || event.bytes.size() < 4 ||
+        event.bytes.size() > static_cast<std::size_t>(config_.vision_max_image_bytes) ||
+        event.bytes[0] != 0xff || event.bytes[1] != 0xd8 ||
+        event.bytes[event.bytes.size() - 2] != 0xff || event.bytes.back() != 0xd9) return;
+    latest_image_ = std::make_shared<ImageFrame>(event);
+}
+
+std::shared_ptr<const ImageFrame> AgentRuntime::QuestionImage() const {
+    return vision_enabled_ ? latest_image_ : nullptr;
+}
+
+nlohmann::json AgentRuntime::SetVision(bool enabled) {
+    if (enabled && !config_.faces_enabled) throw std::invalid_argument("video channel is disabled");
+    if (vision_enabled_ != enabled) latest_image_.reset();
+    vision_enabled_ = enabled;
+    Emit(phase_, "vision_setting_changed");
+    return {{"vision_enabled", vision_enabled_}};
 }
 
 void AgentRuntime::OnFaces(const FaceFrame& event) {

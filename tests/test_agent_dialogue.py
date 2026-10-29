@@ -1,4 +1,5 @@
 """Real C++ dialogue against local TLS/SSE and binary board fixtures; no cloud or motion."""
+import base64
 import http.server
 import json
 from pathlib import Path
@@ -38,6 +39,17 @@ class DialogueBoard(wire.Board):
 
     def player(self, status):
         self.send({'type': 'aiui_event', 'content': {'eventType': 15, 'arg1': status}})
+
+    def faces(self, conn):
+        self.video_socket = conn
+        super().faces(conn)
+
+    def image(self, data):
+        """Inject unique wire IDs; retransmitted IDs are intentionally deduplicated."""
+        self.video_ident = getattr(self, 'video_ident', 2000) + 2
+        ident = self.video_ident
+        self.video_socket.sendall(wire.frame(7, ident, json.dumps({'format': 1, 'width': 2, 'height': 2}).encode(), True))
+        self.video_socket.sendall(wire.frame(8, ident + 1, data, True))
 
     def control(self, conn, generation):
         self.control_socket = conn
@@ -93,7 +105,7 @@ class ModelHandler(http.server.BaseHTTPRequestHandler):
                         self.wfile.flush()
                 if mode == 'tools_deadline':
                     time.sleep(.45)
-                if mode == 'tools_stall':
+                if mode == 'tools_stall' or (mode == 'tools_vision' and prior == 0):
                     self.server.release.wait(3)
                 if mode == 'tools_one' and prior >= 1:
                     event({'content': '查询完成。'})
@@ -123,6 +135,8 @@ class ModelHandler(http.server.BaseHTTPRequestHandler):
             texts = ['你好。'] if greeting else ['第一句。', '第二句。']
             if mode == 'tts_spacing':
                 texts = ['我现在能看到 ', '1 个人。']
+            if mode == 'tts_examples':
+                texts = ['  你好 我是 Mico，今天是 2026 年 10 月 29 日，时间 15:30，Hello world，数字 1 2。  ']
             if mode == 'tts_formats':
                 texts = ['Mico 1 person，版本 1.2.3，距离 1.5 米，编号 AB 12，数字 1 2。']
             if mode == 'markup_repeat' or (mode == 'markup' and not any('native tool_calls' in m.get('content', '') for m in value['messages'])):
@@ -175,7 +189,7 @@ class DialogueTests(unittest.TestCase):
         self.http.release = threading.Event()
         self.thread = threading.Thread(target=self.http.serve_forever, daemon=True)
         self.thread.start()
-        config = {'tools': {'enabled': []}, 'board': {'host': '127.0.0.1', 'port': self.board.sockets[0].getsockname()[1]},
+        config = {'tools': {'enabled': []}, 'vision': {'max_frame_age_ms': 300}, 'board': {'host': '127.0.0.1', 'port': self.board.sockets[0].getsockname()[1]},
                   'video': {'port': self.board.sockets[1].getsockname()[1]},
                   'agent': {'name': 'MICO', 'wake_aliases': ['miko', 'Michael'], 'wake_timeout_ms': 1000, 'system_prompt': 'Fixture system prompt.'},
                   'llm': {'enabled': True, 'provider': 'bailian', 'model': 'fixture',
@@ -258,6 +272,106 @@ class DialogueTests(unittest.TestCase):
     def tool_results(self):
         return [e for e in self.bridge.snapshot()['history'] if e['event'] == 'tool.result']
 
+    def set_vision(self, enabled):
+        self.bridge.command({'action': 'set_vision', 'enabled': enabled})
+        self.wait(lambda: self.bridge.latest_agent.get('vision_enabled') is enabled)
+
+    def image_fixture(self, name='red'):
+        return (Path(__file__).parent / 'fixtures' / f'vision-{name}.jpg').read_bytes()
+
+    def inject_image(self, data):
+        self.wait(lambda: hasattr(self.board, 'video_socket'))
+        previous = self.bridge.frame_sequence
+        # The panel intentionally limits JPEG delivery to about ten frames per second.
+        time.sleep(.12)
+        self.board.image(data)
+        self.wait(lambda: self.bridge.frame_sequence > previous)
+
+    def ask_vision(self):
+        previous = self.bridge.latest_agent['turn_id']
+        self.board.say('画面中是什么颜色')
+        self.wait(lambda: self.bridge.latest_agent['turn_id'] > previous)
+        self.wait(lambda: self.bridge.latest_model and self.bridge.latest_model['done']
+                  and self.bridge.latest_model['turn_id'] == self.bridge.latest_agent['turn_id'])
+
+    def test_question_image_is_opt_in(self):
+        """Seeing a JPEG in the panel does not enable sending it to the model."""
+        self.greet()
+        self.inject_image(self.image_fixture())
+        self.ask_vision()
+        self.assertIsInstance(self.http.requests[-1][2]['messages'][-1]['content'], str)
+        self.assertEqual(self.bridge.latest_vision['image']['reason'], 'disabled')
+
+    def test_question_image_is_attached_when_enabled(self):
+        self.greet()
+        self.set_vision(True)
+        image = self.image_fixture()
+        self.inject_image(image)
+        self.ask_vision()
+        content = self.http.requests[-1][2]['messages'][-1]['content']
+        self.assertEqual(content[0], {'type': 'text', 'text': '画面中是什么颜色'})
+        self.assertEqual(base64.b64decode(content[1]['image_url']['url'].split(',', 1)[1]), image)
+        self.assertTrue(self.bridge.latest_vision['image']['attached'])
+        self.assertNotIn('base64', json.dumps(self.bridge.snapshot()))
+
+    def test_question_image_freezes_across_tool_steps(self):
+        self.enable_tools('tools_vision', budget=1)
+        # enable_tools already submitted a first question without an image; cancel it.
+        self.bridge.command({'action': 'stop'})
+        self.wait(lambda: self.bridge.latest_agent['reason'] == 'manual_stop')
+        self.http.release.set()
+        self.http.mode = 'normal'
+        self.bridge.command({'action': 'confirm_idle'})
+        self.wait(lambda: self.bridge.latest_agent['reason'] == 'operator_confirmed_idle')
+        self.greet()
+        self.set_vision(True)
+        image = self.image_fixture('red')
+        self.inject_image(image)
+        self.http.mode = 'tools_vision'
+        self.http.release.clear()
+        self.board.say('画面中是什么颜色')
+        self.wait(lambda: len(self.http.requests) == 1)
+        self.inject_image(self.image_fixture('blue'))
+        self.http.release.set()
+        self.wait(lambda: len(self.http.requests) == 2)
+        self.wait(lambda: self.bridge.latest_model and self.bridge.latest_model['done']
+                  and self.bridge.latest_model['turn_id'] == self.bridge.latest_agent['turn_id'])
+        urls = []
+        for _, _, request in self.http.requests:
+            for message in request['messages']:
+                if isinstance(message['content'], list):
+                    urls.extend(part['image_url']['url'] for part in message['content'] if part['type'] == 'image_url')
+        self.assertEqual(len(urls), 2)
+        self.assertTrue(all(base64.b64decode(url.split(',', 1)[1]) == image for url in urls))
+
+    def test_enabling_vision_requires_a_new_frame(self):
+        self.greet()
+        self.set_vision(True)
+        self.inject_image(self.image_fixture())
+        self.set_vision(False)
+        self.set_vision(True)
+        self.ask_vision()
+        self.assertFalse(self.bridge.latest_vision['image']['attached'])
+        self.assertIsInstance(self.http.requests[-1][2]['messages'][-1]['content'], str)
+
+    def test_oversize_question_image_is_omitted(self):
+        self.greet()
+        self.set_vision(True)
+        image = self.image_fixture()
+        self.inject_image(image[:-2] + b'x' * (512 * 1024) + image[-2:])
+        self.ask_vision()
+        self.assertFalse(self.bridge.latest_vision['image']['attached'])
+        self.assertIsInstance(self.http.requests[-1][2]['messages'][-1]['content'], str)
+
+    def test_stale_question_image_is_omitted(self):
+        self.greet()
+        self.set_vision(True)
+        self.inject_image(self.image_fixture())
+        time.sleep(.4)
+        self.ask_vision()
+        self.assertFalse(self.bridge.latest_vision['image']['attached'])
+        self.assertEqual(self.bridge.latest_vision['image']['reason'], 'stale_frame')
+
     def test_chinese_count_spacing_is_cleaned_only_for_speech(self):
         """Replay the observed model text and check the actual board TTS payload."""
         self.http.mode = 'tts_spacing'
@@ -270,11 +384,21 @@ class DialogueTests(unittest.TestCase):
         self.assertEqual(payloads[-1]['text'], '我现在能看到1个人。')
 
     def test_speech_spacing_preserves_english_and_numeric_formats(self):
-        """Clean only Han/number gaps; do not join words, IDs, versions or separate numbers."""
+        """Clean Han gaps; do not join English words, numeric separators or identifier internals."""
         self.http.mode = 'tts_formats'
         self.ask()
         self.wait(lambda: bool(self.starts()))
-        self.assertEqual(self.starts(), ['Mico 1 person，版本1.2.3，距离1.5米，编号 AB 12，数字1 2。'])
+        self.assertEqual(self.starts(), ['Mico 1 person，版本1.2.3，距离1.5米，编号AB 12，数字1 2。'])
+
+    def test_speech_spacing_for_chinese_names_dates_and_english(self):
+        """Remove spoken Chinese gaps and indentation while preserving English word boundaries."""
+        self.http.mode = 'tts_examples'
+        self.ask()
+        self.wait(lambda: bool(self.starts()))
+        self.assertEqual(self.starts(), ['你好我是Mico，今天是2026年10月29日，时间15:30，Hello world，数字1 2。'])
+        self.wait(lambda: self.bridge.latest_model and self.bridge.latest_model['done'])
+        self.assertEqual(self.bridge.latest_model['text'],
+                         '  你好 我是 Mico，今天是 2026 年 10 月 29 日，时间 15:30，Hello world，数字 1 2。  ')
 
     def test_no_tool_calls_use_the_same_answer_without_regeneration(self):
         """A normal stop response is already the answer; do not ask the model again."""

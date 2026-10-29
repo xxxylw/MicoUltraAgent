@@ -11,6 +11,7 @@ async def main():
  parser=argparse.ArgumentParser(description=__doc__)
  parser.add_argument('--debug-port',type=int,default=9227)
  parser.add_argument('--url',default='http://127.0.0.1:8765/')
+ parser.add_argument('--skip-screenshots',action='store_true')
  parser.add_argument('--output-dir',type=Path,default=Path('/tmp/micoultra-web-checks'))
  args=parser.parse_args()
  args.output_dir.mkdir(parents=True,exist_ok=True)
@@ -38,6 +39,10 @@ async def main():
    result=await call('Runtime.evaluate',{'expression':expression,'returnByValue':True,'awaitPromise':True})
    if 'exceptionDetails' in result:raise RuntimeError(result['exceptionDetails'])
    return result['result'].get('value')
+  async def save_screenshot(name):
+   if args.skip_screenshots:return
+   shot=await call('Page.captureScreenshot',{'format':'png','captureBeyondViewport':True})
+   (args.output_dir / name).write_bytes(base64.b64decode(shot['data']))
   await call('Runtime.enable');await call('Page.enable')
   await call('Emulation.setDeviceMetricsOverride',{'width':1440,'height':1200,'deviceScaleFactor':1,'mobile':False})
   await call('Page.navigate',{'url':args.url})
@@ -47,8 +52,7 @@ async def main():
    if real['ready'] and real['width']==1432 and real['height']==1228 and real['live'].startswith('LIVE'):break
    await asyncio.sleep(.25)
   assert real['ready'] and real['width']==1432 and real['height']==1228 and real['live'].startswith('LIVE'),real
-  screenshot=await call('Page.captureScreenshot',{'format':'png','captureBeyondViewport':True})
-  (args.output_dir / 'desktop.png').write_bytes(base64.b64decode(screenshot['data']))
+  await save_screenshot('desktop.png')
   await js("events.close();document.getElementById('clear').click();handle({event:'asr.partial',text:'测试中的增量识别'});handle({event:'asr.final',epoch:99,session_id:'synthetic',stream_id:'test',text:'浏览器测试：<script>不得执行</script>',final_reason:'text_idle_timeout',elapsed_ms:500});handle({event:'asr.final',epoch:99,session_id:'synthetic',stream_id:'test',text:'重复结果',final_reason:'text_idle_timeout',elapsed_ms:510});")
   results=await js("({count:document.querySelectorAll('.message').length,text:document.querySelector('.bubble').textContent,script:document.querySelector('#messages script')!==null,partial:document.getElementById('partial').textContent})")
   assert results['count']==1 and '<script>' in results['text'] and not results['script'] and results['partial']=='—',results
@@ -83,6 +87,16 @@ async def main():
   assert await js("document.getElementById('tts-text').value===''")
   await js("document.getElementById('stop').click()")
   commands=await js('window.commands.map(c=>c.action)');assert commands==['speak','stop'],commands
+  await js("state.pending.clear();handle({event:'agent.state',turn_id:880,phase:'idle',name:'MICO',enabled:true,vision_enabled:false});$('vision-enabled').click();")
+  await asyncio.sleep(.1)
+  vision=await js("""(()=>{
+    const command=window.commands.at(-1);
+    handle({event:'agent.state',turn_id:880,phase:'idle',name:'MICO',enabled:true,vision_enabled:true});
+    handle({event:'web.command',action:'set_vision',request_id:command.request_id,ok:true,result:{vision_enabled:true}});
+    handle({event:'vision.snapshot',turn_id:880,image:{attached:true,width:2,height:2,age_ms_at_question:50}});
+    return {action:command.action,enabled:command.enabled,checked:$('vision-enabled').checked,disabled:$('vision-enabled').disabled,text:$('vision-status').textContent};
+  })()""")
+  assert vision['action']=='set_vision' and vision['enabled'] and vision['checked'] and not vision['disabled'] and '2×2' in vision['text'],vision
   model=await js("""(()=>{
     handle({event:'agent.state',turn_id:901,phase:'thinking',name:'MICO',enabled:true,requires_idle_confirmation:false});
     handle({event:'model.delta',turn_id:901,text:'第一段'});
@@ -101,8 +115,7 @@ async def main():
   })()""")
   assert layout['userSide']=='flex-end' and layout['assistantSide']=='flex-start' and layout['userRight']>layout['assistantRight'],layout
   assert layout['userAvatar']=='我' and layout['assistantAvatar']=='M',layout
-  shot=await call('Page.captureScreenshot',{'format':'png','captureBeyondViewport':True})
-  (args.output_dir / 'synthetic-chat-layout.png').write_bytes(base64.b64decode(shot['data']))
+  await save_screenshot('synthetic-chat-layout.png')
 
   restored=await js("""(()=>{
     handle({event:'web.snapshot',alive:true,connections:{control:{event:'board.connection',channel:'control',epoch:99,ready:true}},history:[{event:'model.done',turn_id:903,text:'刷新恢复测试'}],agent:{event:'agent.state',turn_id:903,name:'MICO',phase:'idle',reason:'answer_completed',enabled:true,playback:'idle',requires_idle_confirmation:false},model:{turn_id:903,text:'刷新恢复测试',done:true},server_now_ms:1});
@@ -117,9 +130,9 @@ async def main():
   await call('Emulation.setDeviceMetricsOverride',{'width':390,'height':844,'deviceScaleFactor':1,'mobile':True})
   await asyncio.sleep(.3)
   mobile=await js('({width:innerWidth,scroll:document.documentElement.scrollWidth})');assert mobile['scroll']<=mobile['width'],mobile
-  shot=await call('Page.captureScreenshot',{'format':'png','captureBeyondViewport':True});(args.output_dir / 'mobile.png').write_bytes(base64.b64decode(shot['data']))
+  await save_screenshot('mobile.png')
   assert not errors,errors
-  print(json.dumps({'real_board':real,'synthetic_browser_checks':results,'synthetic_face_overlay':overlay,'speaker_matching':speaker,'streaming_model_ui':model,'chat_bubble_layout':layout,'restored_dialogue':restored,'stale_overlay_cleared':True,'mocked_commands':commands,'disconnect_clears_ui':disconnected,'mobile':mobile,'javascript_exceptions':len(errors)},ensure_ascii=False))
+  print(json.dumps({'real_board':real,'mocked_vision_toggle':vision,'synthetic_browser_checks':results,'synthetic_face_overlay':overlay,'speaker_matching':speaker,'streaming_model_ui':model,'chat_bubble_layout':layout,'restored_dialogue':restored,'stale_overlay_cleared':True,'mocked_commands':commands,'disconnect_clears_ui':disconnected,'mobile':mobile,'javascript_exceptions':len(errors)},ensure_ascii=False))
  async with websockets.connect(browser_url,proxy=None) as browser:
   await browser.send(json.dumps({'id':2,'method':'Target.closeTarget','params':{'targetId':target}}))
   await browser.recv()

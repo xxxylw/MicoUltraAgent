@@ -65,6 +65,20 @@ class WebTests(unittest.TestCase):
                                          headers=headers or {'Content-Type': 'application/json'})
         return urllib.request.urlopen(request, timeout=3)
 
+    def test_vision_toggle_is_local_and_strictly_boolean(self):
+        """Changing attachment preference does not send a board command or call a model."""
+        self.wait_for(lambda: self.bridge.latest_agent is not None)
+        with self.request('/api/command', {'action': 'set_vision', 'enabled': True}):
+            pass
+        self.wait_for(lambda: self.bridge.latest_agent.get('vision_enabled') is True)
+        with self.request('/api/command', {'action': 'set_vision', 'enabled': False}):
+            pass
+        self.wait_for(lambda: self.bridge.latest_agent.get('vision_enabled') is False)
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.request('/api/command', {'action': 'set_vision', 'enabled': 'true'})
+        self.assertEqual(error.exception.code, 400)
+        self.assertFalse(self.board.commands)
+
     def test_real_ipc_to_browser_and_manual_commands(self):
         """Display ASR/faces/images, reject invalid commands and send TTS only once."""
         self.wait_for(lambda: self.bridge.frame is not None and len(self.bridge.history) > 0)

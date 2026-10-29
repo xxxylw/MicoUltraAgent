@@ -9,6 +9,8 @@ const phaseNames={submitted:'已提交 · 等待反馈',stop_submitted:'停止�
 function chip(id,text,good){$(id).textContent=text;$(id).className='chip '+(good?'good':'');}
 function controls(){
   $('speak').disabled=$('stop').disabled=!(state.web&&state.control);
+  $('vision-enabled').disabled=!(state.web&&state.agent)||[...state.pending.values()].some(v=>v.action==='set_vision');
+  $('vision-enabled').checked=Boolean(state.agent?.vision_enabled);
   $('confirm-idle').disabled=!(state.web&&state.control)||Boolean(state.agent?.model_generating)||['pending','playing'].includes(state.agent?.playback);
 }
 function setWeb(connected){state.web=connected;$('web-state').textContent=connected?'面板已连接':'面板连接中断';$('web-state').className='status '+(connected?'good':'bad');controls();}
@@ -74,6 +76,7 @@ function handle(e){
     if(e.partial)handle(e.partial);
     if(e.faces)handle(e.faces);
     if(e.agent)handle(e.agent);
+    if(e.vision)handle(e.vision);
     if(e.model&&(!e.agent||e.model.turn_id===e.agent.turn_id)){
       const completed=['answer_completed','greeting_completed'].includes(e.agent?.reason);
       state.modelTurn=completed?null:e.model.turn_id;state.modelText=e.model.text;
@@ -108,6 +111,12 @@ function handle(e){
     item.classList.toggle('ignored',e.kind.startsWith('ignored'));
     if(e.kind==='ignored_asleep')$('dialogue-help').textContent=`尚未识别到完整唤醒短语，请先说“你好 ${state.agentName}”，再另说问题。`;
     if(e.kind==='ignored_busy')$('dialogue-help').textContent=`正在回答中；说“你好 ${state.agentName}”可以打断。`;
+    return;
+  }
+  if(e.event==='vision.snapshot'){
+    const image=e.image||{};
+    const reasons={disabled:'开关关闭',greeting:'唤醒招呼不附图',no_fresh_frame:'没有可用的新鲜画面',stale_frame:'画面已过期'};
+    $('vision-status').textContent=image.attached?`本次已附图 · ${image.width}×${image.height} · 提问时帧龄 ${image.age_ms_at_question}ms`:`本次未附图 · ${reasons[image.reason]||image.reason||'暂无画面'}`;
     return;
   }
   if(e.event==='agent.notice'){
@@ -156,10 +165,10 @@ function handle(e){
   }
   if(e.event==='web.command'){
     const pending=state.pending.get(e.request_id);state.pending.delete(e.request_id);
-    if(e.ok){$('command-feedback').textContent=e.action==='confirm_idle'?'已确认播放空闲，请先唤醒，再单独提问':'设备客户端已提交命令 '+e.result.command_id;
+    if(e.ok){$('command-feedback').textContent=e.action==='set_vision'?`问题附图已${e.result.vision_enabled?'开启':'关闭'}，对后续问题生效`:e.action==='confirm_idle'?'已确认播放空闲，请先唤醒，再单独提问':'设备客户端已提交命令 '+e.result.command_id;
       if(pending?.action==='speak')message(pending.text,'手动播报','测试文字',e.request_id,true,e);
     }else $('command-feedback').textContent=e.error||'命令失败';
-    timeline(e,`命令 ${e.action||''} · ${e.ok?'已提交':'失败'}`);return;
+    controls();timeline(e,`命令 ${e.action||''} · ${e.ok?'已提交':'失败'}`);return;
   }
   if(e.event==='command.ack')timeline(e,`板端 ACK · 命令 ${e.id}`);
   if(e.event==='vad.event'){
@@ -185,16 +194,17 @@ document.addEventListener('visibilitychange',()=>{
   else connectEvents();
 });
 window.addEventListener('pagehide',()=>{events?.close();frameController?.abort();});
-async function command(action,text=''){
+async function command(action,text='',extra={}){
   const request_id=crypto.randomUUID();
   if(state.pending.size>=32){$('command-feedback').textContent='待处理命令过多，请等待';return false;}
   if(action!=='marker')state.pending.set(request_id,{action,text,deadline:performance.now()+10000});
+  controls();
   try{
-    const response=await fetch('/api/command',{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(4000),body:JSON.stringify({action,text,request_id})});
+    const response=await fetch('/api/command',{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(4000),body:JSON.stringify({action,text,request_id,...extra})});
     const result=await response.json();if(!response.ok)throw new Error(result.error||'请求失败');
     if(action==='marker')$('command-feedback').textContent='已记录现场标记';
     return true;
-  }catch(error){state.pending.delete(request_id);$('command-feedback').textContent=error.message;return false;}
+  }catch(error){state.pending.delete(request_id);controls();$('command-feedback').textContent=error.message;return false;}
 }
 $('speak-form').addEventListener('submit',async event=>{
   event.preventDefault();
@@ -209,6 +219,7 @@ $('tts-text').addEventListener('keydown',event=>{
   event.preventDefault();
   if(!$('speak').disabled)$('speak-form').requestSubmit();
 });
+$('vision-enabled').onchange=()=>command('set_vision','',{enabled:$('vision-enabled').checked});
 $('stop').onclick=()=>command('stop');
 $('confirm-idle').onclick=()=>command('confirm_idle');
 document.querySelectorAll('[data-marker]').forEach(button=>button.onclick=()=>command('marker',button.dataset.marker));

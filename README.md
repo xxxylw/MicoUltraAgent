@@ -29,6 +29,8 @@ ctest --test-dir build --output-on-failure
 
 最后一条持续运行，按 Ctrl+C 或发送 SIGTERM 退出。配置优先级为默认值、显式 JSON 文件、命令行覆盖。日志以 JSON Lines 输出到 stderr。host 当前接受 IPv4/IPv6 地址，不接受域名。不带 --offline 时默认连接板端，接收 ASR 与人脸数据；--images off 默认只交付人脸元数据，混合通道中的图像仍读取并 ACK 后丢弃。
 
+修改已有 C++ 代码后的编译、测试与重启步骤见 [构建操作说明](docs/build-workflow.md)。
+
 ## 阶段三网页联调
 
 ```bash
@@ -40,6 +42,10 @@ python3 web/server.py
 ## 阶段四对话开发
 
 C++ 已接入可配置的百炼 HTTPS/SSE 流式客户端、唤醒/取消和短句队列，真实模型链路已验证，物理播放边界仍待验收。统一配置为 `config/local.json`（已忽略），从 `config/example.json` 复制并填写 Base URL、模型和密钥，将 `llm.enabled` 开启后运行 `python3 web/server.py`。`--check-config` 不打印密钥。详细交互、播放未知状态的人工确认和验证限制见 [web/README](web/README.md#阶段四语音对话开发中) 与[阶段四记录](docs/stage4-validation.md)。
+
+## 提问附图
+
+Web 可勾选“提问时附带摄像头图片（发送至模型）”，默认关闭。开启后每个有效问题使用 ASR Final 时最近的新鲜 JPEG，同一问题续轮保持同图；图片不写入应用日志或长期历史。也可用 vision.enabled 设置启动默认值。具体边界、配置和验证范围见 [提问附图说明](docs/vision-input.md)。
 
 ## 文档入口
 

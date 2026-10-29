@@ -51,7 +51,7 @@ void read_config(const std::string& path, Config& config) {
         throw std::invalid_argument("invalid JSON config");
     }
     // Reject unknown keys before reading each config section.
-    require_keys(data, {"board", "video", "timeouts", "logging", "asr", "agent", "llm", "context", "tools"}, "config");
+    require_keys(data, {"board", "video", "timeouts", "logging", "asr", "agent", "llm", "context", "tools", "vision"}, "config");
     try {
         if (data.contains("board")) {
             const auto& board = data.at("board");
@@ -94,6 +94,13 @@ void read_config(const std::string& path, Config& config) {
             if (value.contains("wake_aliases")) config.wake_aliases = value.at("wake_aliases").get<std::vector<std::string>>();
             if (value.contains("system_prompt")) config.system_prompt = value.at("system_prompt").get<std::string>();
             if (value.contains("wake_timeout_ms")) config.wake_timeout_ms = integer(value.at("wake_timeout_ms").dump(), "agent.wake_timeout_ms", 1000, 120000);
+        }
+        if (data.contains("vision")) {
+            const auto& value = data.at("vision");
+            require_keys(value, {"enabled", "max_frame_age_ms", "max_image_bytes"}, "vision");
+            if (value.contains("enabled")) config.vision_enabled = value.at("enabled").get<bool>();
+            if (value.contains("max_frame_age_ms")) config.vision_max_frame_age_ms = integer(value.at("max_frame_age_ms").dump(), "vision.max_frame_age_ms", 100, 5000);
+            if (value.contains("max_image_bytes")) config.vision_max_image_bytes = integer(value.at("max_image_bytes").dump(), "vision.max_image_bytes", 1024, 2097152);
         }
         if (data.contains("tools")) {
             const auto& value = data.at("tools");
@@ -233,6 +240,10 @@ Options parse_options(const std::vector<std::string>& arguments) {
         if (!result.config.faces_enabled) throw std::invalid_argument("web requires face channel");
         result.config.receive_images = true;
     }
+    if (result.config.vision_enabled) {
+        if (!result.config.faces_enabled) throw std::invalid_argument("vision requires video channel");
+        result.config.receive_images = true;
+    }
     validate(result.config);
     return result;
 }
@@ -242,6 +253,8 @@ nlohmann::json describe(const Config& config) {
             {"timeouts", {{"connect_ms", config.connect_timeout_ms}, {"ack_ms", config.ack_timeout_ms}}},
             {"video", {{"port", config.video_port}, {"enabled", config.faces_enabled}, {"receive_images", config.receive_images}}},
             {"logging", {{"level", config.log_level}}},
+            {"vision", {{"enabled", config.vision_enabled}, {"max_frame_age_ms", config.vision_max_frame_age_ms},
+                {"max_image_bytes", config.vision_max_image_bytes}}},
             {"tools", {{"enabled", config.enabled_tools}, {"max_calls_per_turn", config.tool_max_calls}, {"max_rounds_per_turn", config.tool_max_rounds}}},
             {"context", {{"time_zone", config.context_time_zone}, {"history_turns", config.context_history_turns}, {"history_bytes", config.context_history_bytes}}},
             {"asr", {{"text_idle_ms", config.asr_text_idle_ms}}},

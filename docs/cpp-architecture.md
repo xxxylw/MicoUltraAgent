@@ -243,3 +243,9 @@ FaceSnapshot 在工具实现中统一检查代次与 500ms 新鲜度；无数据
 修复此前将一次无调用回答丢弃后再请求最终回答的路径。启用工具时按完整步骤缓存正文：原生 tool_calls 交给 RunTools，首次调用排队一次用户指定的“我看看。”；没有调用的 stop 回答直接发布，不再生成另一份答案。最终正文在模型步骤完成后才进入网页和短句队列，提示与结果串行播放。
 
 工具调用批次默认且最多两轮（tools.max_rounds_per_turn=1–2），与单次调用数量预算分别计数。上限后保留 schema、设置 tool_choice=none 生成结果说明；一轮最多两次工具批次加一次结果请求，另仅允许一次格式纠正请求，整轮截止时间不续期。文本工具标签、XML/JSON/代码在发布前拦截，不从正文构造执行调用；允许一次明确协议纠正，重复异常安全结束。agent.notice 在 Web 独立显示，提示不作为事实回答或长期历史保存。
+
+## 2026-10-29：提问快照的多模态输入
+
+新增可选 vision 配置和 Web set_vision 开关，默认不发送图片。AgentRuntime 持有最新的有界 JPEG 副本；Runtime 的 ImageFrame 回调只更新缓存、不产生嵌套分发，因此可在现有 I/O executor 上同步调用，避免把每帧大字节数组复制进 post 队列。ASR Final 入口冻结 shared_ptr，再按原方式 post 对话处理，StartModel 只在有效问题中校验连接代次/帧龄并编码。
+
+ConversationContext::Begin 接受可选 JPEG data URL，将当前 user.content 组装为 text/image_url 数组；pending 历史仍是原问题字符串，Continue 沿用固定图像，Finish/取消释放本轮图像消息。HTTP 适配无需另建上传通路。图片只在当前问题上下文存在，不进入历史/诊断；vision.snapshot 提供附图元数据。关闭开关对后续问题生效，不撤回已提交的当前问题。完整边界见 vision-input.md。

@@ -17,12 +17,18 @@ class AgentRuntime {
     AgentRuntime(boost::asio::io_context& io, const Config& config, AiuiClient& board,
                  ModelClient& model, Sink sink);
     /// Accept copied events after dispatcher delivery, not inside a nested dispatch.
-    void OnAsr(const AsrResult& event);
+    void OnAsr(const AsrResult& event, std::shared_ptr<const ImageFrame> image = {});
     void OnConnection(const ConnectionEvent& event);
     void OnPlayback(const PlaybackEvent& event);
     void OnTts(const TtsEvent& event);
     /// Keep only the latest metadata from the current video connection.
     void OnFaces(const FaceFrame& event);
+    /// Copy at most one bounded JPEG on the I/O thread; emits no events during dispatcher delivery.
+    void OnImage(const ImageFrame& event);
+    /// Freeze the latest image pointer at ASR receipt, before posting dialogue work.
+    std::shared_ptr<const ImageFrame> QuestionImage() const;
+    /// Affect future questions only. Current-turn images cannot be recalled after sending.
+    nlohmann::json SetVision(bool enabled);
     /// Manual speech cancels dialogue; confirm_idle is an operator observation, not an ACK.
     nlohmann::json Command(const std::string& action, const std::string& text);
     /// Cancel timers, model and old turns before releasing the I/O work guard.
@@ -35,7 +41,7 @@ class AgentRuntime {
     void Pump();
     void PlaybackUnknown(const std::string& reason);
     void WaitForQuestion(const std::string& reason = "wake_detected");
-    void StartModel(const std::string& question, bool greeting);
+    void StartModel(const std::string& question, bool greeting, std::shared_ptr<const ImageFrame> image = {});
     bool Wake(const std::string& text) const;
     nlohmann::json DeviceSnapshot() const;
     void RequestStep(bool planning);
@@ -62,6 +68,9 @@ class AgentRuntime {
     bool tool_notice_ = false, repaired_ = false;
     std::string draft_;
     std::optional<FaceFrame> latest_faces_;
+    bool vision_enabled_ = false;
+    std::shared_ptr<const ImageFrame> latest_image_;
+    nlohmann::json question_image_ = {{"attached", false}, {"reason", "not_requested"}};
     std::chrono::steady_clock::time_point started_ = std::chrono::steady_clock::now();
 
 };

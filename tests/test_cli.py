@@ -60,6 +60,19 @@ class CliTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2)
             self.assertNotIn('private-secret', result.stdout + result.stderr)
 
+    def test_vision_config_enables_image_delivery(self):
+        """Vision is opt-in and requires actual local image delivery."""
+        defaults = json.loads(self.invoke('--check-config').stdout)
+        self.assertFalse(defaults['vision']['enabled'])
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'vision.json'
+            path.write_text(json.dumps({'vision': {'enabled': True}}))
+            result = self.invoke('--config', str(path), '--check-config')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(json.loads(result.stdout)['video']['receive_images'])
+            result = self.invoke('--config', str(path), '--faces', 'off', '--check-config')
+            self.assertEqual(result.returncode, 2)
+
     def test_invalid_cli(self):
         """Check invalid options return exit code 2."""
         for args in [('--port', '65536'), ('--port', '-1'), ('--port', '2x'),
@@ -78,7 +91,8 @@ class CliTests(unittest.TestCase):
         """Reject invalid config without exposing secrets."""
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'config.json'
-            for data in ['{"tools":{"enabled":["missing"]}}', '{"tools":{"enabled":["get_device_status","get_device_status"]}}',
+            for data in ['{"vision":{"enabled":1}}', '{"vision":{"max_image_bytes":0}}',
+                         '{"vision":{"max_frame_age_ms":0}}', '{"vision":{"unknown":true}}', '{"tools":{"enabled":["missing"]}}', '{"tools":{"enabled":["get_device_status","get_device_status"]}}',
                          '{"tools":{"max_calls_per_turn":0}}', '{"tools":{"max_rounds_per_turn":0}}',
                          '{"tools":{"max_rounds_per_turn":3}}', '{"context":{"time_zone":"../UTC"}}', '{"context":{"time_zone":"Missing/Zone"}}',
                          '{"context":{"history_turns":33}}', '{"context":{"history_bytes":0}}', 'not-json', '[]', '{"board":{"port":70000}}',

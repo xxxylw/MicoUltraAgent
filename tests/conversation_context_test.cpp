@@ -57,5 +57,15 @@ int main(int argc, char** argv) {
     Check(fourth.size() == 5 && fourth[2]["content"] == "new question");
     context.Finish(4, std::string(140000, 'a'), true);
     Check(context.Snapshot()["history_turns"] == 0);
+    context.Begin(5, "look", {}, {}, "data:image/jpeg;base64,/9j/2Q==");
+    auto pictured = context.Continue(5, {}, nlohmann::json::array());
+    Check(pictured.back()["content"].is_array());
+    Check(pictured.back()["content"][0]["text"] == "look");
+    Check(pictured.back()["content"][1]["image_url"]["url"] == "data:image/jpeg;base64,/9j/2Q==");
+    Check(context.Snapshot().dump().find("base64") == std::string::npos);
+    context.Finish(5, "red", true);
+    auto later = context.Begin(6, "next", {});
+    Check(later.dump().find("base64") == std::string::npos && later[2]["content"] == "look");
+    context.Finish(6, "", false);
     std::cout << "context calendar, history, cancellation and evidence checks passed\n";
 }

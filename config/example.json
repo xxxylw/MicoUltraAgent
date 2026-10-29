@@ -52,5 +52,10 @@
     ],
     "max_calls_per_turn": 3,
     "max_rounds_per_turn": 2
+  },
+  "vision": {
+    "enabled": false,
+    "max_frame_age_ms": 1500,
+    "max_image_bytes": 524288
   }
 }

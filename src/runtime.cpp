@@ -65,8 +65,12 @@ int run(const Options& options) {
     std::unique_ptr<detail::StdioBridge> web_bridge;
     if (options.web_stdio) {
         web_bridge = std::make_unique<detail::StdioBridge>(io, [&](const nlohmann::json& command) {
-            if (stopping || !client || !control_ready) throw std::runtime_error("board unavailable");
             const auto action = command.at("action").get<std::string>();
+            if (action == "set_vision") {
+                if (stopping || !agent) throw std::runtime_error("agent unavailable");
+                return agent->SetVision(command.at("enabled").get<bool>());
+            }
+            if (stopping || !client || !control_ready) throw std::runtime_error("board unavailable");
             if (agent && (config.llm_enabled || action == "confirm_idle"))
                 return agent->Command(action, command.value("text", std::string{}));
             std::uint16_t id;
@@ -84,13 +88,17 @@ int run(const Options& options) {
         agent = std::make_unique<AgentRuntime>(io, config, *client, *model,
             [&](const char* name, nlohmann::json fields) { dispatcher.Dispatch(Diagnostic{name, std::move(fields)}); });
         dispatcher.Subscribe<AsrResult>([&](const AsrResult& e) {
-            boost::asio::post(io, [&, e] { if (!stopping) agent->OnAsr(e); });
+            const auto image = e.final ? agent->QuestionImage() : nullptr;
+            boost::asio::post(io, [&, e, image] { if (!stopping) agent->OnAsr(e, image); });
         });
         dispatcher.Subscribe<ConnectionEvent>([&](const ConnectionEvent& e) {
             boost::asio::post(io, [&, e] { if (!stopping) agent->OnConnection(e); });
         });
         dispatcher.Subscribe<PlaybackEvent>([&](const PlaybackEvent& e) {
             boost::asio::post(io, [&, e] { if (!stopping) agent->OnPlayback(e); });
+        });
+        dispatcher.Subscribe<ImageFrame>([&](const ImageFrame& e) {
+            if (!stopping) agent->OnImage(e);
         });
         dispatcher.Subscribe<FaceFrame>([&](const FaceFrame& e) {
             boost::asio::post(io, [&, e] { if (!stopping) agent->OnFaces(e); });

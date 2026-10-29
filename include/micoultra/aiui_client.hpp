@@ -54,6 +54,7 @@ struct ImageFrame {
     std::uint64_t epoch;
     int width, height, format;
     std::vector<std::uint8_t> bytes;
+    std::chrono::steady_clock::time_point received_at = std::chrono::steady_clock::now();
 };
 
 struct TtsEvent {
