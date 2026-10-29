@@ -45,7 +45,10 @@
     "enabled": [
       "get_device_status",
       "get_playback_status",
-      "get_current_time"
+      "get_current_time",
+      "get_face_observation",
+      "get_agent_status",
+      "get_connection_statistics"
     ],
     "max_calls_per_turn": 3
   }

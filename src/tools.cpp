@@ -1,4 +1,5 @@
 #include "micoultra/tools.hpp"
+#include "micoultra/aiui_client.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -14,6 +15,33 @@ ToolSpec ReadOnly(std::string name, std::string description,
         [read = std::move(read)](const auto&, const auto& snapshot) { return read(snapshot); }};
 }
 }
+nlohmann::json FaceSnapshot(const FaceFrame* frame, bool connected, std::uint64_t epoch,
+                           std::chrono::steady_clock::time_point now) {
+    auto result = nlohmann::json{{"status", "unavailable"}, {"video_connected", connected},
+        {"epoch", epoch}, {"age_ms", nullptr}, {"face_count", nullptr},
+        {"faces", nlohmann::json::array()}, {"freshness_limit_ms", 500},
+        {"coordinate_space", "image_right_down"}};
+    if (!connected) { result["reason"] = "video_disconnected"; return result; }
+    if (!frame || frame->epoch != epoch) { result["reason"] = "no_current_frame"; return result; }
+    const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(now - frame->received_at).count();
+    result["age_ms"] = age;
+    if (age < 0 || age > 500) {
+        result["status"] = "stale"; result["reason"] = "frame_not_fresh"; return result;
+    }
+    result["status"] = "available";
+    result["frame_index"] = frame->frame_index;
+    result["image_size"] = {frame->image_width, frame->image_height};
+    result["face_count"] = frame->faces.size();
+    for (const auto& face : frame->faces) {
+        if (result["faces"].size() == 8) break;
+        result["faces"].push_back({{"track_id", face.track_id}, {"box", {face.x, face.y, face.width, face.height}},
+            {"offset_normalized", {face.offset_x_normalized, face.offset_y_normalized}},
+            {"board_wakeup", face.wakeup}, {"board_face_state", face.quality}});
+    }
+    result["truncated"] = frame->faces.size() > result["faces"].size();
+    return result;
+}
+
 const std::vector<ToolSpec>& Tools() {
     static const std::vector<ToolSpec> tools{
         ReadOnly("get_device_status", "Read current host-visible voice/video connections. Does not control hardware.",
@@ -22,7 +50,18 @@ const std::vector<ToolSpec>& Tools() {
          [](const auto& s) { return nlohmann::json{{"playback", s.at("device").at("playback")},
              {"requires_idle_confirmation", s.at("device").at("requires_idle_confirmation")}}; }),
         ReadOnly("get_current_time", "Read host date, time, weekday and configured time zone.",
-         [](const auto& s) { auto result = s; result.erase("device"); return result; })
+         [](const auto& s) {
+             auto result = nlohmann::json::object();
+             for (const auto* key : {"source", "observed_at", "time_zone", "local_date", "local_time", "utc_offset", "weekday_iso", "weekday"})
+                 result[key] = s.at(key);
+             return result;
+         }),
+        ReadOnly("get_face_observation", "Read latest face detections and age. Only available means fresh. Unavailable or stale does not mean zero people. Track IDs are not identities or proof of who is speaking.",
+         [](const auto& s) { return s.at("face_observation"); }),
+        ReadOnly("get_agent_status", "Read the current dialogue phase, generation flag, speech queue and process uptime. Querying itself may put the agent in thinking phase; not robot motion status.",
+         [](const auto& s) { return s.at("agent"); }),
+        ReadOnly("get_connection_statistics", "Read voice/video communication counters since this process started: received frames/bytes, retries, checksums and parse errors. Counters do not prove current connectivity or internet access.",
+         [](const auto& s) { return s.at("connection_statistics"); })
     };
     return tools;
 }

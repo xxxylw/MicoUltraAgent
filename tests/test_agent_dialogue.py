@@ -101,6 +101,8 @@ class ModelHandler(http.server.BaseHTTPRequestHandler):
                     event({}, 'stop')
                 else:
                     specs = [('get_device_status' if prior == 0 else 'get_current_time', '{}')]
+                    if mode == 'tools_status':
+                        specs = [('get_face_observation', '{}'), ('get_agent_status', '{}'), ('get_connection_statistics', '{}')]
                     if mode == 'tools_batch':
                         specs = [('not_registered', '{}'), ('get_playback_status', '{"extra":1}'),
                                  ('get_device_status', '{}'), ('get_current_time', '{}')]
@@ -228,7 +230,8 @@ class DialogueTests(unittest.TestCase):
     def enable_tools(self, mode, budget=3, timeout_ms=4000):
         """Restart only the fixture agent with tools enabled."""
         self.bridge.close()
-        self.config['tools'] = {'enabled': ['get_device_status', 'get_playback_status', 'get_current_time'],
+        self.config['tools'] = {'enabled': ['get_device_status', 'get_playback_status', 'get_current_time',
+                                           'get_face_observation', 'get_agent_status', 'get_connection_statistics'],
                                 'max_calls_per_turn': budget}
         self.config['llm']['timeout_ms'] = timeout_ms
         path = self.root / 'tools-config.json'
@@ -261,6 +264,9 @@ class DialogueTests(unittest.TestCase):
         self.assertEqual(len({e['turn_id'] for e in results}), 1)
         self.assertEqual(results[0]['result']['data']['playback'], 'idle')
         self.assertEqual(results[1]['result']['data']['time_zone'], 'Asia/Shanghai')
+        self.assertNotIn('face_observation', results[1]['result']['data'])
+        self.assertNotIn('agent', results[1]['result']['data'])
+        self.assertNotIn('connection_statistics', results[1]['result']['data'])
         self.assertEqual(self.bridge.latest_model['text'], '第一句。第二句。')
         self.assertEqual(self.starts(), ['第一句。'])
         for request in requests[1:]:
@@ -273,6 +279,34 @@ class DialogueTests(unittest.TestCase):
         self.wait(lambda: len(self.starts()) == 2)
         self.board.player(5)
         self.wait(lambda: self.bridge.latest_agent['reason'] == 'answer_completed')
+
+    def test_current_observable_status_tools(self):
+        """Query copied face metadata, current agent state and real protocol counters."""
+        self.enable_tools('tools_status')
+        self.wait(lambda: self.bridge.latest_model and self.bridge.latest_model['done']
+                  and self.bridge.latest_model['turn_id'] == self.bridge.latest_agent['turn_id'])
+        results = {e['name']: e['result'] for e in self.tool_results()}
+        self.assertTrue(all(r['ok'] for r in results.values()))
+        face = results['get_face_observation']['data']
+        self.assertIn(face['status'], ['available', 'stale'])
+        self.assertTrue(face['video_connected'])
+        if face['status'] == 'available':
+            self.assertEqual(face['face_count'], 1)
+            self.assertEqual(face['faces'][0]['track_id'], 0)
+        else:
+            self.assertIsNone(face['face_count'])
+            self.assertFalse(face['faces'])
+        agent = results['get_agent_status']['data']
+        self.assertEqual(agent['phase'], 'thinking')
+        self.assertTrue(agent['model_generating'])
+        self.assertEqual(agent['queued_sentences'], 0)
+        self.assertGreater(agent['uptime_ms'], 0)
+        stats = results['get_connection_statistics']['data']
+        self.assertGreater(stats['control']['frames'], 0)
+        self.assertGreater(stats['face_events'], 0)
+        self.assertEqual(stats['parse_errors'], 0)
+        self.assertNotIn('face_observation', self.bridge.latest_context['runtime_facts'])
+        self.assertEqual(len(self.http.requests), 2)
 
     def test_tools_batch_errors_and_budget(self):
         """Every call receives a result, including unknown, invalid and over-budget calls."""

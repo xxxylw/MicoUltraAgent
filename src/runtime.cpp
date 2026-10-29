@@ -92,6 +92,9 @@ int run(const Options& options) {
         dispatcher.Subscribe<PlaybackEvent>([&](const PlaybackEvent& e) {
             boost::asio::post(io, [&, e] { if (!stopping) agent->OnPlayback(e); });
         });
+        dispatcher.Subscribe<FaceFrame>([&](const FaceFrame& e) {
+            boost::asio::post(io, [&, e] { if (!stopping) agent->OnFaces(e); });
+        });
         dispatcher.Subscribe<TtsEvent>([&](const TtsEvent& e) {
             boost::asio::post(io, [&, e] { if (!stopping) agent->OnTts(e); });
         });

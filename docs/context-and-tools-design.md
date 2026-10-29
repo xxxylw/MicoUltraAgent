@@ -167,3 +167,7 @@ AgentRuntime 保留同一 turn_id，串行分发每批，向 ConversationContext
 查询阶段不播报、不显示模型草稿；结束查询后单独发无工具流式回答，复用原短句队列。这里额外一轮模型请求是明确的延迟成本。唤醒招呼和禁用工具时保留原直接流式路径。取消、断连及旧轮次隔离沿用原机制。没有修改固件播放语义或解除 unknown 限制。
 
 工具消息为本轮临时上下文，后续历史只保留完整播报后的 user/assistant 最终问答，避免旧状态冒充实时查询。网页时间线与有界历史记录 agent.step/tool.started/tool.result；不输出工具参数或系统 prompt。当前工具是同步本地读快照，不提供异步外部工具接口或单次 5 秒超时；以后接外部 I/O 时须实现取消与超时，不得直接加阻塞处理函数。
+
+### 可观测状态扩展
+
+新增 get_face_observation/get_agent_status/get_connection_statistics 后默认工具共六个，每轮调用预算仍是 3。AgentRuntime 在执行工具时补齐最新人脸、内部对话状态与 AiuiClient 统计；公共 runtime_facts 继续只包含小型设备与时间快照。人脸结果使用 FaceSnapshot 按当前连接和 500ms 年龄判定新鲜度，过期/不可用不返回旧位置或零人数。时间工具采用字段白名单，避免扩展状态混入时间结果。所有工具仍为同步只读本地状态，不发生外部查询。

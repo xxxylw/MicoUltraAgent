@@ -149,7 +149,17 @@ void AgentRuntime::RunTools(const nlohmann::json& calls) {
         const auto id = call.at("id").get<std::string>();
         // These handlers only read local snapshots. Future I/O tools must be asynchronous.
         (void)context_.Continue(turn_, DeviceSnapshot(), exchanges_);
-        const auto facts = context_.Snapshot().at("runtime_facts");
+        auto facts = context_.Snapshot().at("runtime_facts");
+        const auto now = std::chrono::steady_clock::now();
+        facts["face_observation"] = FaceSnapshot(latest_faces_ ? &*latest_faces_ : nullptr,
+            video_connected_, video_epoch_, now);
+        facts["connection_statistics"] = board_.Statistics();
+        facts["agent"] = {{"phase", phase_}, {"model_generating", generating_},
+            {"waiting_for_question", waiting_}, {"queued_sentences", queue_.size()},
+            {"speech_submitted", submitted_}, {"turn_id", turn_}, {"model_step", steps_},
+            {"tool_calls_attempted", tool_calls_}, {"tool_call_limit", config_.tool_max_calls},
+            {"llm_enabled", config_.llm_enabled}, {"model", config_.llm_model},
+            {"uptime_ms", std::chrono::duration_cast<std::chrono::milliseconds>(now - started_).count()}};
         auto result = nlohmann::json{{"ok", false}, {"error", "tool_budget_exhausted"},
             {"source", "host_runtime"}, {"observed_at", facts.at("observed_at")}};
         if (tool_calls_ < config_.tool_max_calls) {
@@ -255,13 +265,21 @@ void AgentRuntime::Pump() {
 
 void AgentRuntime::OnConnection(const ConnectionEvent& event) {
     if (stopped_) return;
-    if (event.channel == "faces") { video_connected_ = event.ready; video_epoch_ = event.epoch; return; }
+    if (event.channel == "faces") {
+        if (!event.ready || video_epoch_ != event.epoch) latest_faces_.reset();
+        video_connected_ = event.ready; video_epoch_ = event.epoch; return;
+    }
     if (event.channel != "control") return;
     if (epoch_ != event.epoch || !event.ready) {
         connected_ = false; Cancel(false); idle_ = false; fence_ = true;
     }
     epoch_ = event.epoch; connected_ = event.ready;
     Emit("idle", connected_ ? "connected_playback_unknown" : "control_disconnected");
+}
+
+void AgentRuntime::OnFaces(const FaceFrame& event) {
+    if (!stopped_ && video_connected_ && event.epoch == video_epoch_ &&
+        (!latest_faces_ || event.received_at >= latest_faces_->received_at)) latest_faces_ = event;
 }
 
 void AgentRuntime::OnPlayback(const PlaybackEvent& event) {

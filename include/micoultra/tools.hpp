@@ -1,11 +1,18 @@
 #pragma once
 
+#include <chrono>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
 #include <nlohmann/json.hpp>
 
 namespace flexiv::micoultra {
+
+struct FaceFrame;
+/// Describe only fresh observations from the current video connection; no identity inference.
+nlohmann::json FaceSnapshot(const FaceFrame* frame, bool connected, std::uint64_t epoch,
+                           std::chrono::steady_clock::time_point now);
 
 /// Small read-only functions. Handlers read a fresh snapshot and must not block.
 struct ToolSpec {

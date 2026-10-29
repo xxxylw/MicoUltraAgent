@@ -21,6 +21,8 @@ class AgentRuntime {
     void OnConnection(const ConnectionEvent& event);
     void OnPlayback(const PlaybackEvent& event);
     void OnTts(const TtsEvent& event);
+    /// Keep only the latest metadata from the current video connection.
+    void OnFaces(const FaceFrame& event);
     /// Manual speech cancels dialogue; confirm_idle is an operator observation, not an ACK.
     nlohmann::json Command(const std::string& action, const std::string& text);
     /// Cancel timers, model and old turns before releasing the I/O work guard.
@@ -57,6 +59,8 @@ class AgentRuntime {
     bool planning_ = false, video_connected_ = false;
     std::uint64_t video_epoch_ = 0;
     int tool_calls_ = 0, steps_ = 0;
+    std::optional<FaceFrame> latest_faces_;
+    std::chrono::steady_clock::time_point started_ = std::chrono::steady_clock::now();
 
 };
 

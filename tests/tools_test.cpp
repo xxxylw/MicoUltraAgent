@@ -1,4 +1,5 @@
 #include "micoultra/tools.hpp"
+#include "micoultra/aiui_client.hpp"
 #include <stdexcept>
 using namespace flexiv::micoultra;
 void Check(bool value) { if (!value) throw std::runtime_error("tool assertion failed"); }
@@ -12,6 +13,22 @@ int main() {
         Check(ExecuteTool(enabled, "get_playback_status", invalid, facts)["error"] == "invalid_arguments");
     Check(ExecuteTool(enabled, "get_current_time", "{}", facts)["error"] == "unknown_or_disabled_tool");
     Check(ExecuteTool(enabled, "get_playback_status", "{}", {{"observed_at", "now"}})["error"] == "tool_failed");
+    const auto now = std::chrono::steady_clock::now();
+    FaceFrame frame{7, 42, 100, 80, {}, now};
+    Check(FaceSnapshot(nullptr, true, 7, now)["face_count"].is_null());
+    Check(FaceSnapshot(&frame, true, 7, now)["face_count"] == 0);
+    frame.faces.push_back({3, 10, 20, 20, 20, true, 2, 20, 30, -30, -10, -.6, -.25});
+    auto fresh = FaceSnapshot(&frame, true, 7, now);
+    Check(fresh["status"] == "available" && fresh["face_count"] == 1);
+    Check(fresh["faces"][0]["track_id"] == 3 && fresh["faces"][0]["offset_normalized"][0] == -.6);
+    auto stale = FaceSnapshot(&frame, true, 7, now + std::chrono::milliseconds(501));
+    Check(stale["status"] == "stale" && stale["face_count"].is_null() && stale["faces"].empty());
+    Check(FaceSnapshot(&frame, true, 8, now)["status"] == "unavailable");
+    Check(FaceSnapshot(&frame, false, 7, now)["reason"] == "video_disconnected");
+    Check(FaceSnapshot(&frame, true, 7, now - std::chrono::milliseconds(1))["status"] == "stale");
+    frame.faces.resize(32, frame.faces[0]);
+    auto many = FaceSnapshot(&frame, true, 7, now);
+    Check(many["face_count"] == 32 && many["faces"].size() == 8 && many["truncated"] == true);
     Check(ToolSchemas({}).empty());
     Check(ToolSchemas(enabled).size() == 1);
 }

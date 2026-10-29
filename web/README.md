@@ -113,13 +113,14 @@ C++ ModelClient 使用 HTTPS、证书和主机名校验，通过 OpenAI 兼容�
 
 ## 只读工具框架（2026-10-29）
 
-默认启用 `get_device_status`、`get_playback_status`、`get_current_time`。状态分别来自上位机连接事件、现有播放跟踪和主机时钟；不查询未接入的舵机/RDK，不将 unknown 解释为已静音或执行完成。
+默认启用下表六个只读工具。状态分别来自上位机连接事件、现有播放跟踪和主机时钟；不查询未接入的舵机/RDK，不将 unknown 解释为已静音或执行完成。
 
 统一配置增加：
 
 ```json
 "tools": {
-  "enabled": ["get_device_status", "get_playback_status", "get_current_time"],
+  "enabled": ["get_device_status", "get_playback_status", "get_current_time",
+              "get_face_observation", "get_agent_status", "get_connection_statistics"],
   "max_calls_per_turn": 3
 }
 ```
@@ -131,3 +132,18 @@ C++ ModelClient 使用 HTTPS、证书和主机名校验，通过 OpenAI 兼容�
 网页时间线显示模型步骤、工具开始与带来源/采样时间的结果；刷新后从有界历史恢复。整轮生成共享 llm.timeout_ms 截止时间，不在下一步续期；取消/断连作废整轮，旧流不得执行工具或继续播报。工具记录只在本轮模型上下文保留，长期历史仍只保存已经完整播报的用户问题与最终回答。
 
 工具注册入口是 src/tools.cpp：名称、说明、参数 schema、参数校验函数与处理函数同处定义。当前处理函数只读取本地快照，必须快速返回；后续外部网络或硬件工具需使用异步执行及单次超时，不能把阻塞 SDK 放进 I/O 回调。
+
+## 可查询状态（2026-10-29 补充）
+
+| 工具 | 返回内容 | 示例问题 |
+| --- | --- | --- |
+| get_device_status | 语音/视觉连接、连接代次、播放状态 | 语音和摄像头连接了吗？ |
+| get_playback_status | 播放跟踪、是否需要人工确认空闲 | 现在是否在播报？ |
+| get_current_time | 主机日期、时间、星期和时区 | 现在几点、星期几？ |
+| get_face_observation | 最近人脸数量、跟踪 ID、位置、数据年龄和新鲜度 | 现在画面里检测到几张脸？ |
+| get_agent_status | 对话阶段、生成标记、待播句数、工具步数、运行时长 | 你现在在处理什么，运行多久了？ |
+| get_connection_statistics | 语音/视觉接收帧数/字节数、重试、校验及解析错误 | 通信有没有重试或解析错误？ |
+
+人脸元数据来自现有 FaceFrame，不发送摄像头图片。数据必须来自当前视频连接代次且年龄不超过 500ms；无数据、断线或过期返回 unavailable/stale，face_count=null，不解释成 0 人。新鲜空列表才返回 0 张脸。详情最多 8 张并标记截断，总数来自整帧；track_id 只用于跟踪，不代表姓名、身份或正在说话的人。
+
+Agent 状态来自查询当刻，查询本身会使阶段为 thinking；它不是机械运动或故障查询。通信计数自本进程启动累计，计数较大不证明当前断线，也不查询互联网连通性。工具均不控制设备、不重置计数；密钥、完整 prompt、识别原文不包含在这些新增状态结果中。每轮仍默认最多 3 次工具调用，无需为了启用六个工具而提高预算。

@@ -65,7 +65,7 @@ KnowledgeBase、RobotExecutor、DisplayClient 和 RK ExpressionRenderer 是后�
 
 ### 模块之间如何调用
 
-当前由 runtime.cpp 的 run 创建依赖，将 AiuiClient 和 ModelClient 注入 AgentRuntime；通过 dispatcher 订阅 ASR、连接、播放器和 TTS 事件，再 post 到 I/O executor 交给 AgentRuntime。人脸与图像已供日志和 Web 使用，尚未交由 AgentRuntime 做正式目标选择。
+当前由 runtime.cpp 的 run 创建依赖，将 AiuiClient 和 ModelClient 注入 AgentRuntime；通过 dispatcher 订阅 ASR、连接、播放器、TTS 和人脸元数据事件，再 post 到 I/O executor 交给 AgentRuntime。人脸与图像已供日志和 Web 使用，尚未交由 AgentRuntime 做正式目标选择。
 
 AgentRuntime 负责对话、只读工具查询和播报，run 负责组装、启动和关闭；两者不合并业务职责。后续接入 KnowledgeBase、RobotExecutor 和 DisplayClient 时，仍由 run 创建并注入依赖，由 AgentRuntime 管理业务流程。所有需要播报的内容来自 LLM，不从表情映射或动作状态生成固定话术。
 
@@ -82,7 +82,7 @@ AgentRuntime 负责对话、只读工具查询和播报，run 负责组装、启
 - 禁止嵌套 Dispatch；会同步产生事件的命令通过 post 投递。首次握手的一次性 CLI 命令已采用此方式，并在执行前复核连接代次、就绪和关闭状态，重连不重放。
 - 某个订阅者抛异常时，当前事件的其余订阅者仍获通知，之后重新抛出首个异常。协议解析与事件交付分开捕获；业务异常不记作 payload_error 或 invalid_frame，而是传至 IoContextRunner 的失败路径。这里不自动恢复失败业务或重试动作。
 
-当前 run 为 AgentRuntime 注册的是 AsrResult、ConnectionEvent、PlaybackEvent 和 TtsEvent；VAD 仍用于日志/Web 诊断，没有订阅到 AgentRuntime。后续人脸目标选择和表情决策仍归 AgentRuntime，执行与限速限位归 RobotExecutor。播报队列保持 AgentRuntime 内部职责。
+当前 run 为 AgentRuntime 注册的是 AsrResult、ConnectionEvent、PlaybackEvent、TtsEvent 和 FaceFrame；VAD 仍用于日志/Web 诊断，没有订阅到 AgentRuntime。后续人脸目标选择和表情决策仍归 AgentRuntime，执行与限速限位归 RobotExecutor。播报队列保持 AgentRuntime 内部职责。
 
 AgentRuntime 当前用成员字段维护对话、工具步数和播放状态，并拥有有界短句容器。RuntimeState、PendingAction 与 ResolveExpression(state) 是后续接入动作确认、任务和表情时可采用的组织方式，目前没有定义这些类型或函数。它不解析协议帧、不直接访问 socket、不实现 RDK 驱动，也不渲染动画。
 
@@ -231,3 +231,9 @@ ConversationContext 归 AgentRuntime 所有，负责稳定 prompt、本轮可信
 首批工具为连接状态、播放状态和当前时间。查询阶段不播报，结束查询后发起禁用工具的流式回答；唤醒招呼保留直接流式路径。配置、预算、消息上限和验证边界见 [上下文与工具设计](context-and-tools-design.md#2026-10-29首版只读工具实现) 与 [阶段四验证记录](stage4-validation.md)。
 
 本次仅核对源码入口、构建清单和模块归属并修正文档；不修改运行代码，不新增实机验收结论。
+
+## 2026-10-29：可观测状态工具补充
+
+在原有连接、播放和时间查询上，新增 get_face_observation、get_agent_status、get_connection_statistics，默认启用共六项。run 新增 FaceFrame 订阅，经 post 将元数据交给 AgentRuntime；AgentRuntime 只保留当前视觉连接的最新帧，视频换代或断开时清除，不做身份识别、说话人锁定或头部动作。
+
+FaceSnapshot 在工具实现中统一检查代次与 500ms 新鲜度；无数据/旧数据的数量为 null，新鲜空帧的数量才为 0。详情最多 8 张，总数和 truncated 明确给出。Agent 状态来自现有成员字段，通信计数调用 AiuiClient::Statistics；均不新增硬件查询或阻塞 I/O。扩展快照仅供工具执行，不逐次放入公共 system 消息；get_current_time 明确选取时间字段，避免带出其他状态。

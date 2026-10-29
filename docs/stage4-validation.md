@@ -106,3 +106,13 @@ ModelClient 支持流式 tool_calls 按 index 合并；验证完整结束、调�
 最终验证：构建完成；全套 13 个 CTest 组均已通过验证（全套回归后修正新增测试对上一轮招呼的等待竞态，agent_dialogue 定向复测通过）。最后补充工具异常/结果上限及整数索引检查后再次构建，tools/agent_dialogue 2/2 通过，后者含 13 个集成用例。node --check web/app.js 和 git diff --check 通过。未将测试同步问题改成产品行为变化。
 
 Web 已重启至本次 build-gcc12/micoultra-agent，/api/state HTTP 200，control=handshake_ack、faces=connected 均 ready=true；生效配置启用三个只读工具，每轮最多 3 次调用。重启后的 playback=unknown 按原约束保留，需现场确认静音后操作人工空闲确认。本次没有向真实板端注入测试问句或主动触发播报。
+
+## 2026-10-29：六项可观测状态工具
+
+新增 get_face_observation、get_agent_status、get_connection_statistics，默认启用共六项；配置仍保留每轮 3 次调用预算。run 将现有 FaceFrame post 给 AgentRuntime，后者只保留当前视觉连接的最新帧，断开/换代清除；没有改变板端协议或控制动作。
+
+人脸查询返回当前代次、数据年龄、新鲜度、检测数量及最多 8 张详情（跟踪 ID、框、归一化偏差、原始板端标记），不带图片。超过 500ms、无数据、断连或代次不符返回 stale/unavailable，检测数量为 null；仅新鲜空帧返回 0。跟踪 ID 不代表身份或说话人。Agent 工具返回对话/生成/队列/工具步数/运行时长；通信工具读取现有 AiuiClient 进程累计统计，不把计数当作实时连接诊断。
+
+扩展数据只在执行工具时组装，不进入常规 system 事实；时间工具改为明确字段白名单。测试覆盖新鲜单脸/零脸、500ms 过期、无帧、断连、错误代次、未来时间和详情截断；真实 C++＋模拟板端＋本机 TLS/SSE 集成验证三项新增工具的结果与消息回填，检查通信计数、Agent 生成状态、人脸订阅以及时间结果不夹带其他状态。
+
+验证命令：taskset -c 8 cmake --build build-gcc12 --parallel 1 -- 'CXX_FLAGS=-g0 -std=c++20 -Wall -Wextra -Wpedantic -Wconversion' 构建通过；ctest --test-dir build-gcc12 --output-on-failure 为 13/13 通过，其中 agent_dialogue 含 14 个集成用例。git diff --check 通过。生效 local.json 默认启用六项工具；未修改用户私密配置。本轮没有调用真实百炼或注入真实板端测试语音，模型选用/表述及真实语音问答效果仍待现场验收。
