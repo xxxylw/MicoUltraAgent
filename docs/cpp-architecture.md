@@ -6,7 +6,7 @@
 
 C++20、CMake、Boost.Asio、nlohmann/json、zlib、spdlog，依赖版本由构建配置固定。阶段一采用回调，不依赖协程，已在 GCC 11.4 下构建。
 
-模型 HTTPS/SSE 可采用独立工作线程中的 libcurl，也可评估 Beast；两种方式都需处理 TLS 校验、HTTP、增量事件解析、超时和取消，Asio 本身不包办这些工作。
+模型 HTTPS/SSE 当前使用 Boost.Beast、OpenSSL 与共享 Asio executor 异步实现，包含 TLS 校验、HTTP、增量事件解析、超时和取消；没有为模型调用创建阻塞工作线程。
 
 参考：[Asio 文档](https://think-async.com/Asio/asio-1.38.2/doc/)、[Boost strand](https://www.boost.org/latest/doc/html/boost_asio/reference/io_context__strand.html)。
 
@@ -26,7 +26,7 @@ C++20、CMake、Boost.Asio、nlohmann/json、zlib、spdlog，依赖版本由构�
 
 | 模块 | 职责 | 当前实现情况 |
 | --- | --- | --- |
-| Runtime | 应用入口的组合与生命周期：读取配置、创建模块、启动与关闭 | 已有 run() 组合逻辑，暂不要求 Runtime 类 |
+| Runtime（应用组装职责） | 接收已解析的 Options，创建与连接模块，管理启动、关闭和生命周期 | 已实现于 src/runtime.cpp 的 run(options)，由 apps/main.cpp 调用；没有 Runtime 类 |
 | IoContextRunner | 拥有一份 io_context 和专用 I/O 线程，管理工作守卫、join 与异常传递 | 已实现 |
 | AiuiClient | 连接讯飞板，收发 ASR/TTS 与人脸数据，向业务输出类型化事件 | 已实现，实机验收见阶段二记录 |
 | ModelClient | 模型 HTTP/SSE、流式文本，支持超时与取消 | 已实现 HTTPS/OpenAI 兼容流式文本与完整工具调用分片合并 |
@@ -37,25 +37,37 @@ C++20、CMake、Boost.Asio、nlohmann/json、zlib、spdlog，依赖版本由构�
 
 RK Android 端另有 ExpressionRenderer，首版通过自定义 View + Canvas 参数化绘制用户提供的双眼微笑脸，在本地完成眨眼和基本顺滑过渡。后续参考 bloub 的动画思路，不新增上位机模块，也不直接引入网页工程；细节见[表情方案](expression-presentation.md)。它与上位机分开部署，但不决定任务是否执行或完成。
 
+### 当前入口与组装关系
+
+`runtime.cpp` 正在参与构建和运行：[CMakeLists.txt](../CMakeLists.txt) 将它编入 micoultra_core，[runtime.hpp](../include/micoultra/runtime.hpp) 声明自由函数 `flexiv::micoultra::run(const Options&)`，[main.cpp](../apps/main.cpp) 在正常启动时调用该函数。`Runtime` 是本文对应用组装职责的称呼，不是一个已定义的 C++ 类，也不同于业务类 `AgentRuntime`。
+
 ```text
-Runtime
-├── IoContextRunner
-├── AiuiClient
-├── ModelClient
-├── KnowledgeBase
-├── RobotExecutor
-├── DisplayClient ── RK Android ExpressionRenderer
-└── AgentRuntime
-    ├── 对话与工具流程
-    ├── 待确认任务与动作状态
-    ├── 有界短句队列与打断
-    ├── 交互目标选择
-    └── 表情状态决策
+apps/main.cpp
+├── parse_options(args)：读取文件、合并命令行、校验配置
+├── --help / --check-config：输出后直接退出
+└── run(options)                       src/runtime.cpp
+    ├── 运行日志、信号与定时退出、事件循环延迟观测
+    ├── IoContextRunner                I/O 线程和 work guard
+    ├── AiuiEventDispatcher            类型化事件分发
+    ├── AiuiEventLogger                板端事件日志订阅
+    ├── StdioBridge（--web-stdio）      本地 Web IPC 与命令入口
+    ├── AiuiClient（非 --offline）     语音与视觉连接
+    ├── ModelClient（创建 AiuiClient 时）
+    └── AgentRuntime（创建 AiuiClient 时）
+        ├── ConversationContext        prompt、事实、短期历史
+        ├── 对话轮次、唤醒、取消、超时与工具循环
+        └── 有界短句队列和播放状态
 ```
+
+`web/server.py` 启动 `micoultra-agent --web-stdio` 子进程，因此 Web 与直接运行 CLI 使用同一条 `main → run(options)` 路径，没有另一套 C++ Runtime。`--offline` 仍调用 run，保留线程、信号和退出管理，但不创建 AiuiClient、ModelClient 或 AgentRuntime；`--help` 与 `--check-config` 才会跳过 run。
+
+KnowledgeBase、RobotExecutor、DisplayClient 和 RK ExpressionRenderer 是后续模块，目前没有在 runtime.cpp 中实例化。动作确认、正式交互目标选择和表情决策是 AgentRuntime 的后续职责，不能将规划中的依赖关系视为已实现。
 
 ### 模块之间如何调用
 
-Runtime 创建依赖并注入 AgentRuntime；AiuiClient 的识别、人脸和连接事件交给 AgentRuntime，后者调用 ModelClient 或 KnowledgeBase，消费模型结果后提交播报、已确认动作或屏幕状态。RobotExecutor 与 DisplayClient 的结果作为事件返回，由 AgentRuntime 更新状态。所有需要播报的内容来自 LLM，不从表情映射或动作状态生成固定话术。
+当前由 runtime.cpp 的 run 创建依赖，将 AiuiClient 和 ModelClient 注入 AgentRuntime；通过 dispatcher 订阅 ASR、连接、播放器和 TTS 事件，再 post 到 I/O executor 交给 AgentRuntime。人脸与图像已供日志和 Web 使用，尚未交由 AgentRuntime 做正式目标选择。
+
+AgentRuntime 负责对话、只读工具查询和播报，run 负责组装、启动和关闭；两者不合并业务职责。后续接入 KnowledgeBase、RobotExecutor 和 DisplayClient 时，仍由 run 创建并注入依赖，由 AgentRuntime 管理业务流程。所有需要播报的内容来自 LLM，不从表情映射或动作状态生成固定话术。
 
 #### 类型化事件分发（2026-10-27）
 
@@ -70,9 +82,9 @@ Runtime 创建依赖并注入 AgentRuntime；AiuiClient 的识别、人脸和连
 - 禁止嵌套 Dispatch；会同步产生事件的命令通过 post 投递。首次握手的一次性 CLI 命令已采用此方式，并在执行前复核连接代次、就绪和关闭状态，重连不重放。
 - 某个订阅者抛异常时，当前事件的其余订阅者仍获通知，之后重新抛出首个异常。协议解析与事件交付分开捕获；业务异常不记作 payload_error 或 invalid_frame，而是传至 IoContextRunner 的失败路径。这里不自动恢复失败业务或重试动作。
 
-阶段四为 AgentRuntime 注册 ASR、TTS、VAD、连接等类型；人脸目标选择和表情决策仍归 AgentRuntime，执行与限速限位归 RobotExecutor。播报队列保持 AgentRuntime 内部职责。注册代码不代表这些业务已实现。
+当前 run 为 AgentRuntime 注册的是 AsrResult、ConnectionEvent、PlaybackEvent 和 TtsEvent；VAD 仍用于日志/Web 诊断，没有订阅到 AgentRuntime。后续人脸目标选择和表情决策仍归 AgentRuntime，执行与限速限位归 RobotExecutor。播报队列保持 AgentRuntime 内部职责。
 
-AgentRuntime 内部维护 RuntimeState、PendingAction 和有界短句容器，用清晰函数组织识别、模型输出、工具确认、打断和状态更新；表情可用 ResolveExpression(state) 这样的纯函数计算。它不解析协议帧、不直接访问 socket、不实现 RDK 驱动，也不渲染动画。
+AgentRuntime 当前用成员字段维护对话、工具步数和播放状态，并拥有有界短句容器。RuntimeState、PendingAction 与 ResolveExpression(state) 是后续接入动作确认、任务和表情时可采用的组织方式，目前没有定义这些类型或函数。它不解析协议帧、不直接访问 socket、不实现 RDK 驱动，也不渲染动画。
 
 ResolveExpression 对外仅输出 idle、listening、thinking、speaking、working、error，默认优先级为 error > working > speaking > thinking > listening > idle。内部确认、暂停、完成或状态未知等事实保留，不增加表情枚举；后台说话人跟随不自动占用 working。具体映射见表情方案。
 
@@ -202,3 +214,20 @@ Runtime 订阅 ASR/连接/播放器/TTS 后 post 交给 AgentRuntime，避免在
 ### 对话上下文辅助类
 
 ConversationContext 归 AgentRuntime 所有，负责稳定 prompt、本轮可信时间/设备事实、有界完整轮次历史和知识片段组装，不新增线程或顶层控制模块。AgentRuntime 保留取消、播放和对话流程；KnowledgeBase 后续独立检索后提供片段。详见[上下文设计](context-and-tools-design.md)。
+
+## 2026-10-29：只读工具的实际归属
+
+工具循环保留在 AgentRuntime，没有新增 ToolManager 或独立 Runtime 类：
+
+| 文件 | 当前职责 |
+| --- | --- |
+| src/runtime.cpp | 创建依赖、事件订阅与 post、Web 命令接线、启动及关闭 |
+| src/agent_runtime.cpp | 同一 turn_id 内的模型续轮、串行工具执行与回填、预算/取消、最终回答播报 |
+| src/model_client.cpp | HTTPS/SSE、tool_calls 分片合并与完整性检查，不执行工具 |
+| src/tools.cpp | ToolSpec 注册：名称、说明、参数 schema、校验和只读处理函数 |
+| src/conversation_context.cpp | 统一组装初次与续轮消息，每步刷新可信事实 |
+| web/server.py、web/app.js | 有界记录并展示步骤/工具结果，不决定工具或对话流程 |
+
+首批工具为连接状态、播放状态和当前时间。查询阶段不播报，结束查询后发起禁用工具的流式回答；唤醒招呼保留直接流式路径。配置、预算、消息上限和验证边界见 [上下文与工具设计](context-and-tools-design.md#2026-10-29首版只读工具实现) 与 [阶段四验证记录](stage4-validation.md)。
+
+本次仅核对源码入口、构建清单和模块归属并修正文档；不修改运行代码，不新增实机验收结论。
