@@ -116,3 +116,19 @@ Web 已重启至本次 build-gcc12/micoultra-agent，/api/state HTTP 200，contr
 扩展数据只在执行工具时组装，不进入常规 system 事实；时间工具改为明确字段白名单。测试覆盖新鲜单脸/零脸、500ms 过期、无帧、断连、错误代次、未来时间和详情截断；真实 C++＋模拟板端＋本机 TLS/SSE 集成验证三项新增工具的结果与消息回填，检查通信计数、Agent 生成状态、人脸订阅以及时间结果不夹带其他状态。
 
 验证命令：taskset -c 8 cmake --build build-gcc12 --parallel 1 -- 'CXX_FLAGS=-g0 -std=c++20 -Wall -Wextra -Wpedantic -Wconversion' 构建通过；ctest --test-dir build-gcc12 --output-on-failure 为 13/13 通过，其中 agent_dialogue 含 14 个集成用例。git diff --check 通过。生效 local.json 默认启用六项工具；未修改用户私密配置。本轮没有调用真实百炼或注入真实板端测试语音，模型选用/表述及真实语音问答效果仍待现场验收。
+
+## 2026-10-29：工具标记误播修复与最多两轮查询
+
+用户截图显示 `<tool_call>/<function=get_video_observation>` 被当作答案播报。现场 turn_id=10 的有界日志显示先有 planning=true 的 step 1，再有 planning=false 的 step 2，没有 tool.started/tool.result，随后 model.delta/model.done 包含该 XML。因此本次并未执行该函数；它是模型普通正文，且函数名不在已注册清单中。
+
+通过真实 C++＋本机 TLS/SSE＋模拟板端构造同样文本，连开标签都跨增量拆分。修复前回归明确失败：test_tool_markup_is_never_spoken_or_shown_as_answer 检测到最终答案含 `<tool_call`。根因是无调用的初次回答被丢弃后额外请求一份最终答案，同时输出检查只挡 JSON/代码而未拦截 XML。修复后启用工具的每个响应先缓存，完整结束且无原生调用就是最终答案，不重新生成；结构化正文发布前拦截，最多一次协议纠正，不从伪调用文字执行函数。
+
+按本次用户明确要求，首次收到原生调用后入队一次“我看看。”，通过 agent.notice 单独显示，不写入最终答案或模型历史；提示与结果共享原串行播放队列，等待播放完成而非合成 ACK。它是对原“所有语音来自模型”约定的一项用户指定例外。提示播完但模型尚未结束时回到 thinking。普通无调用答案不说查询提示。
+
+新增 tools.max_rounds_per_turn，默认 2、仅接受 1 或 2。一轮是一次模型回复中的整批调用，和 max_calls_per_turn 的总调用尝试数分别计数；两轮后保留工具描述、强制 tool_choice=none，只生成结果说明。最多两轮查询加一次最终响应，另最多一次格式纠正；整轮时间上限保持不续期。
+
+最终 GCC 12 构建通过；ctest --test-dir build-gcc12 --output-on-failure 为 13/13 通过（agent_dialogue 含 19 个用例）。新增覆盖无调用不重生成、一轮查询提示和最终答案串行、两轮与单调用预算独立、分片 XML 被纠正、重复 XML 终止且不显示/播报；既有超时/取消/TLS/串行播放回归通过。node --check web/app.js、Python 语法和 git diff --check 通过。无临时调试日志或正文到函数的解析兜底。后续模型协议回归须保留这种非标准正文样本，不能只测正确 tool_calls。
+
+本次没有请求真实百炼或向实体板端注入测试语音，现场模型选择与提示/播报体验仍待用户验证；既有 stop 后 unknown 的限制没有放宽。
+
+新版 Web 已重启，/api/state 正常响应，control/faces 均 ready=true；本地生效配置显示 max_rounds_per_turn=2。用户配置 prompt 未包含截图里的工具 XML 标记；没有修改私密配置。旧现场日志保留，网页需刷新以加载 agent.notice 展示逻辑。

@@ -110,6 +110,12 @@ function handle(e){
     if(e.kind==='ignored_busy')$('dialogue-help').textContent=`正在回答中；说“你好 ${state.agentName}”可以打断。`;
     return;
   }
+  if(e.event==='agent.notice'){
+    message(e.text,state.agentName,'正在查询',`notice/${e.turn_id}`,false,e);return;
+  }
+  if(e.event==='model.repair'){
+    timeline(e,'模型返回了非标准工具标记，已拦截并重试');return;
+  }
   if(e.event==='agent.step'){
     timeline(e,`模型步骤 ${e.step} · ${e.planning?'查询阶段':'回答阶段'}`);return;
   }

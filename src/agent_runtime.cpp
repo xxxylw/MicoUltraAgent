@@ -7,6 +7,9 @@
 
 namespace flexiv::micoultra {
 namespace {
+bool Structured(const std::string& text) {
+    return text.find_first_of("<>{}`") != std::string::npos || text.find("function=") != std::string::npos;
+}
 std::string Normalize(std::string text) {
     for (const auto& mark : {"，", "。", "！", "？", "、", "：", "；", "“", "”"}) {
         std::size_t pos;
@@ -58,7 +61,7 @@ void AgentRuntime::Cancel(bool stop_audio) {
     waiting_ = generating_ = done_ = greeting_ = false;
     wake_timer_.cancel(); playback_timer_.cancel(); turn_timer_.cancel(); ++play_serial_;
     model_.Cancel(); queue_.clear(); buffer_.clear(); answer_.clear(); question_.clear();
-    exchanges_.clear();
+    exchanges_.clear(); draft_.clear();
     // No wire request ID is available on EVENT_TTS. A cancelled playback cannot safely unlock a later turn.
     if (stop_audio && (submitted_ || !idle_)) {
         idle_ = false; fence_ = true;
@@ -106,7 +109,8 @@ void AgentRuntime::StartModel(const std::string& question, bool greeting) {
     question_ = question; answer_.clear(); buffer_.clear();
     generating_ = true; done_ = false;
     Emit("thinking", "model_requested");
-    tool_calls_ = steps_ = 0;
+    tool_calls_ = steps_ = tool_rounds_ = 0;
+    tool_notice_ = repaired_ = false;
     exchanges_ = nlohmann::json::array();
     const auto turn = turn_;
     turn_timer_.expires_after(std::chrono::milliseconds(config_.llm_timeout_ms));
@@ -128,20 +132,34 @@ nlohmann::json AgentRuntime::DeviceSnapshot() const {
 
 void AgentRuntime::RequestStep(bool planning) {
     planning_ = planning;
-    // At most max_calls + 1 query steps, plus one no-tool final answer.
-    if (++steps_ > config_.tool_max_calls + 2) { ModelResult(turn_, "error", "model_step_limit"); return; }
+    draft_.clear();
+    // Query rounds, one terminal response, and at most one malformed-output repair.
+    if (++steps_ > config_.tool_max_rounds + 2) { ModelResult(turn_, "error", "model_step_limit"); return; }
     const auto turn = turn_;
     try {
         const auto messages = context_.Continue(turn, DeviceSnapshot(), exchanges_);
         sink_("context.snapshot", context_.Snapshot());
-        sink_("agent.step", {{"turn_id", turn}, {"step", steps_}, {"planning", planning}});
+        sink_("agent.step", {{"turn_id", turn}, {"step", steps_}, {"planning", planning}, {"tool_rounds", tool_rounds_}});
         model_.Generate(messages, [this, turn](const std::string& phase, const std::string& text) {
             if (!stopped_ && turn == turn_) ModelResult(turn, phase, text);
-        }, planning ? ToolSchemas(config_.enabled_tools) : nlohmann::json::array());
+        }, greeting_ ? nlohmann::json::array() : ToolSchemas(config_.enabled_tools), planning);
     } catch (const std::exception&) { ModelResult(turn, "error", "model_start_failed"); }
 }
 
 void AgentRuntime::RunTools(const nlohmann::json& calls) {
+    if (!planning_ || tool_rounds_ >= config_.tool_max_rounds) {
+        ModelResult(turn_, "error", "tool_round_limit"); return;
+    }
+    ++tool_rounds_;
+    if (!tool_notice_) {
+        tool_notice_ = true;
+        // User-requested acknowledgement; factual answers still come from the model.
+        queue_.push_back("我看看。");
+        sink_("agent.notice", {{"turn_id", turn_}, {"text", "我看看。"}});
+        const auto turn = turn_;
+        Pump();
+        if (turn != turn_ || !generating_) return;
+    }
     auto batch = nlohmann::json::array();
     batch.push_back({{"role", "assistant"}, {"content", ""}, {"tool_calls", calls}});
     for (const auto& call : calls) {
@@ -158,6 +176,7 @@ void AgentRuntime::RunTools(const nlohmann::json& calls) {
             {"waiting_for_question", waiting_}, {"queued_sentences", queue_.size()},
             {"speech_submitted", submitted_}, {"turn_id", turn_}, {"model_step", steps_},
             {"tool_calls_attempted", tool_calls_}, {"tool_call_limit", config_.tool_max_calls},
+            {"tool_rounds", tool_rounds_}, {"tool_round_limit", config_.tool_max_rounds},
             {"llm_enabled", config_.llm_enabled}, {"model", config_.llm_model},
             {"uptime_ms", std::chrono::duration_cast<std::chrono::milliseconds>(now - started_).count()}};
         auto result = nlohmann::json{{"ok", false}, {"error", "tool_budget_exhausted"},
@@ -172,7 +191,7 @@ void AgentRuntime::RunTools(const nlohmann::json& calls) {
         batch.push_back({{"role", "tool"}, {"tool_call_id", id}, {"content", result.dump()}});
     }
     for (const auto& message : batch) exchanges_.push_back(message);
-    RequestStep(tool_calls_ < config_.tool_max_calls);
+    RequestStep(tool_calls_ < config_.tool_max_calls && tool_rounds_ < config_.tool_max_rounds);
 }
 
 void AgentRuntime::ModelResult(std::uint64_t turn, const std::string& phase, const std::string& text) {
@@ -180,22 +199,43 @@ void AgentRuntime::ModelResult(std::uint64_t turn, const std::string& phase, con
     if (phase == "error") {
         Cancel(true); Emit("error", text); return;
     }
-    if (planning_) {
-        // Query-stage text may precede a later tool call; never send it to speech or chat.
-        if (phase == "tools") {
-            try { RunTools(nlohmann::json::parse(text)); }
-            catch (const std::exception&) { ModelResult(turn, "error", "tool_step_failed"); }
-        } else if (phase == "done") RequestStep(false);
+    if (phase == "tools") {
+        try { RunTools(nlohmann::json::parse(text)); }
+        catch (const std::exception&) { ModelResult(turn, "error", "tool_step_failed"); }
         return;
     }
-    if (phase == "tools") { ModelResult(turn, "error", "unexpected_tool_call"); return; }
-    if (phase == "delta") {
+    const bool buffered = !greeting_ && !config_.enabled_tools.empty();
+    if (phase == "delta" && buffered) {
+        if (draft_.size() + text.size() > 32768) { ModelResult(turn, "error", "answer_limit"); return; }
+        draft_ += text;
+        return;
+    }
+    if (phase == "done" && buffered) {
+        if (Structured(draft_)) {
+            if (repaired_) { ModelResult(turn, "error", "unspoken_structured_output"); return; }
+            repaired_ = true;
+            // Never parse model prose into executable calls. Ask once for the proper protocol.
+            exchanges_.push_back({{"role", "system"}, {"content",
+                "The previous output was invalid. Use only native tool_calls for available functions when tools are allowed. "
+                "Never write tool_call, function=, XML, JSON or tool names as a spoken answer. "
+                "When tools are disabled, give a plain-language final answer based on actual results; say when a fact is unavailable."}});
+            sink_("model.repair", {{"turn_id", turn_}, {"reason", "textual_tool_markup"}});
+            RequestStep(planning_);
+            return;
+        }
+        answer_ = draft_; buffer_ = draft_;
+        Split(true);
+        if (turn != turn_) return;
+        sink_("model.delta", {{"turn_id", turn_}, {"text", answer_}});
+    } else if (phase == "delta") {
         if (answer_.size() + text.size() > 32768) { Cancel(true); Emit("error", "answer_limit"); return; }
+        if (Structured(buffer_ + text)) { ModelResult(turn, "error", "unspoken_structured_output"); return; }
         answer_ += text; buffer_ += text;
-        sink_("model.delta", {{"turn_id", turn_}, {"text", text}});
         Split(false);
         if (turn != turn_) return;
-    } else if (phase == "done") {
+        sink_("model.delta", {{"turn_id", turn_}, {"text", text}});
+    }
+    if (phase == "done") {
         if (Normalize(answer_).empty()) { Cancel(true); Emit("error", "model_empty_answer"); return; }
         generating_ = false; done_ = true;
         turn_timer_.cancel();
@@ -209,7 +249,7 @@ void AgentRuntime::ModelResult(std::uint64_t turn, const std::string& phase, con
 
 void AgentRuntime::Split(bool final) {
     // Cut only at complete sentence punctuation; do not split decimals, names or code blocks.
-    if (buffer_.find('`') != std::string::npos || buffer_.find('{') != std::string::npos || buffer_.find('}') != std::string::npos) {
+    if (Structured(buffer_)) {
         Cancel(true); Emit("error", "unspoken_structured_output"); return;
     }
     for (;;) {
@@ -298,6 +338,7 @@ void AgentRuntime::OnPlayback(const PlaybackEvent& event) {
     } else if (event.status == 5 && began_) {
         playback_timer_.cancel(); ++play_serial_;
         submitted_ = began_ = false; idle_ = true;
+        if (generating_ && queue_.empty()) Emit("thinking", "waiting_for_model");
         // Defer the next submit until already queued board events have been consumed.
         const auto turn = turn_;
         boost::asio::post(io_, [this, turn] { if (!stopped_ && turn == turn_) Pump(); });

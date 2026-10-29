@@ -17,7 +17,7 @@ class ModelClient {
     ~ModelClient();
     /// Replace the previous request. Callback phases are delta, done, tools (complete JSON call array), and error.
     void Generate(const nlohmann::json& messages, Handler handler,
-                  const nlohmann::json& tools = nlohmann::json::array());
+                  const nlohmann::json& tools = nlohmann::json::array(), bool allow_tools = true);
     /// Close transport and suppress all later callbacks from the current request.
     void Cancel();
   private:

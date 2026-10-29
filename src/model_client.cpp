@@ -32,7 +32,7 @@ struct ModelClient::Request : std::enable_shared_from_this<Request> {
     bool tools_enabled = false, tool_finish = false;
 
     Request(net::io_context& io, net::ssl::context& tls, const Config& config,
-            const nlohmann::json& messages, Handler callback, const nlohmann::json& tools)
+            const nlohmann::json& messages, Handler callback, const nlohmann::json& tools, bool allow_tools)
         : resolver(io), stream(io, tls), deadline(io), handler(std::move(callback)) {
         auto url = config.llm_base_url.substr(8);
         const auto slash = url.find('/');
@@ -52,9 +52,9 @@ struct ModelClient::Request : std::enable_shared_from_this<Request> {
         request.keep_alive(false);
         auto body = nlohmann::json{{"model", config.llm_model}, {"messages", messages},
             {"stream", true}, {"stream_options", {{"include_usage", true}}}};
-        tools_enabled = !tools.empty();
-        if (tools_enabled) { body["tools"] = tools; body["tool_choice"] = "auto"; }
-        else body["tool_choice"] = "none";
+        tools_enabled = allow_tools && !tools.empty();
+        if (!tools.empty()) body["tools"] = tools;
+        body["tool_choice"] = tools_enabled ? "auto" : "none";
         request.body() = body.dump();
         request.prepare_payload();
         response.body_limit(2 * 1024 * 1024);
@@ -222,9 +222,9 @@ ModelClient::ModelClient(net::io_context& io, const Config& config)
 }
 ModelClient::~ModelClient() { Cancel(); }
 void ModelClient::Cancel() { if (request_) request_->Close(); request_.reset(); }
-void ModelClient::Generate(const nlohmann::json& messages, Handler handler, const nlohmann::json& tools) {
+void ModelClient::Generate(const nlohmann::json& messages, Handler handler, const nlohmann::json& tools, bool allow_tools) {
     Cancel();
-    request_ = std::make_shared<Request>(io_, tls_, config_, messages, std::move(handler), tools);
+    request_ = std::make_shared<Request>(io_, tls_, config_, messages, std::move(handler), tools, allow_tools);
     request_->Start();
 }
 

@@ -83,7 +83,7 @@ class ModelHandler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         try:
             self.wfile.write(b': keepalive\r\n\r\n')
-            if mode.startswith('tools_') and value.get('tools'):
+            if mode.startswith('tools_') and value.get('tools') and value.get('tool_choice') != 'none':
                 prior = sum(m['role'] == 'tool' for m in value['messages'])
                 def event(delta, reason=None):
                     body = {'choices': [{'index': 0, 'delta': delta, 'finish_reason': reason}]}
@@ -91,15 +91,15 @@ class ModelHandler(http.server.BaseHTTPRequestHandler):
                     for start in range(0, len(encoded), 7):
                         self.wfile.write(encoded[start:start + 7])
                         self.wfile.flush()
-                event({'content': '查询前说明不应播报。'})
                 if mode == 'tools_deadline':
                     time.sleep(.45)
                 if mode == 'tools_stall':
                     self.server.release.wait(3)
-                if mode == 'tools_chain' and prior >= 2:
-                    event({'content': '草稿也不应播报。'})
+                if mode == 'tools_one' and prior >= 1:
+                    event({'content': '查询完成。'})
                     event({}, 'stop')
                 else:
+                    event({'content': '查询前说明不应播报。'})
                     specs = [('get_device_status' if prior == 0 else 'get_current_time', '{}')]
                     if mode == 'tools_status':
                         specs = [('get_face_observation', '{}'), ('get_agent_status', '{}'), ('get_connection_statistics', '{}')]
@@ -120,7 +120,11 @@ class ModelHandler(http.server.BaseHTTPRequestHandler):
                 self.wfile.flush()
                 return
 
-            for index, text in enumerate(['你好。'] if greeting else ['第一句。', '第二句。']):
+            texts = ['你好。'] if greeting else ['第一句。', '第二句。']
+            if mode == 'markup_repeat' or (mode == 'markup' and not any('native tool_calls' in m.get('content', '') for m in value['messages'])):
+                # Reproduce the screenshot, split even the opening tag across deltas.
+                texts = ['<', 'tool_', 'call>\n', '<function=get_video_observation>\n', '</function>\n</tool_call>']
+            for index, text in enumerate(texts):
                 body = {'choices': [{'index': 0, 'delta': {'content': text}, 'finish_reason': None}]}
                 encoded = ('data: ' + json.dumps(body, ensure_ascii=False) + '\r\n\r\n').encode()
                 for start in range(0, len(encoded), 7):
@@ -250,25 +254,76 @@ class DialogueTests(unittest.TestCase):
     def tool_results(self):
         return [e for e in self.bridge.snapshot()['history'] if e['event'] == 'tool.result']
 
+    def test_no_tool_calls_use_the_same_answer_without_regeneration(self):
+        """A normal stop response is already the answer; do not ask the model again."""
+        self.enable_tools('normal')
+        self.wait(lambda: self.bridge.latest_model and self.bridge.latest_model['done']
+                  and self.bridge.latest_model['turn_id'] == self.bridge.latest_agent['turn_id'])
+        self.assertEqual(len(self.http.requests), 1)
+        self.assertFalse(self.tool_results())
+        self.assertEqual(self.starts(), ['第一句。'])
+
+    def test_one_query_round_announces_once_and_returns_next_answer(self):
+        """The notice precedes speech but is not part of the final answer or model history."""
+        self.enable_tools('tools_one')
+        self.wait(lambda: self.bridge.latest_model and self.bridge.latest_model['done']
+                  and self.bridge.latest_model['turn_id'] == self.bridge.latest_agent['turn_id'])
+        self.assertEqual(len(self.http.requests), 2)
+        self.assertEqual(self.http.requests[1][2]['tool_choice'], 'auto')
+        self.assertEqual(self.starts(), ['我看看。'])
+        self.assertEqual(self.bridge.latest_model['text'], '查询完成。')
+        self.assertNotIn('我看看', json.dumps(self.http.requests[1][2]['messages'], ensure_ascii=False))
+        self.board.player(5)
+        self.wait(lambda: self.starts() == ['我看看。', '查询完成。'])
+
+    def test_two_round_limit_is_separate_from_call_count(self):
+        """Even a high call budget permits at most two batches of native tools."""
+        self.enable_tools('tools_loop', budget=8)
+        self.wait(lambda: self.bridge.latest_model and self.bridge.latest_model['done']
+                  and self.bridge.latest_model['turn_id'] == self.bridge.latest_agent['turn_id'])
+        self.assertEqual(len(self.tool_results()), 2)
+        self.assertEqual(len(self.http.requests), 3)
+        self.assertEqual(self.http.requests[-1][2]['tool_choice'], 'none')
+        self.assertEqual(self.starts().count('我看看。'), 1)
+
+    def test_repeated_tool_markup_fails_without_speech(self):
+        """One protocol repair is allowed, but repeated pseudo-calls never reach TTS."""
+        self.enable_tools('markup_repeat')
+        self.wait(lambda: self.bridge.latest_agent['phase'] == 'error')
+        self.assertEqual(self.bridge.latest_agent['reason'], 'unspoken_structured_output')
+        self.assertEqual(len(self.http.requests), 2)
+        self.assertFalse(self.starts())
+        self.assertFalse(self.tool_results())
+
+    def test_tool_markup_is_never_spoken_or_shown_as_answer(self):
+        """A textual pseudo-call is not a final answer or an executable tool request."""
+        self.enable_tools('markup')
+        self.wait(lambda: self.bridge.latest_model and self.bridge.latest_model['done']
+                  and self.bridge.latest_model['turn_id'] == self.bridge.latest_agent['turn_id'])
+        self.assertNotIn('<tool_call', self.bridge.latest_model['text'])
+        self.assertFalse(any('<' in text or 'function=' in text for text in self.starts()))
+        self.assertFalse(self.tool_results())
+
     def test_tools_chain_and_final_stream(self):
         """Dependent steps keep one turn, refresh facts and stream only the final answer."""
         self.enable_tools('tools_chain')
         self.wait(lambda: self.bridge.latest_model and self.bridge.latest_model['done']
                   and self.bridge.latest_model['turn_id'] == self.bridge.latest_agent['turn_id'])
         requests = [r[2] for r in self.http.requests]
-        self.assertEqual(len(requests), 4)
-        self.assertEqual([bool(r.get('tools')) for r in requests], [True, True, True, False])
+        self.assertEqual(len(requests), 3)
+        self.assertEqual([r['tool_choice'] for r in requests], ['auto', 'auto', 'none'])
         results = self.tool_results()
         self.assertEqual([e['name'] for e in results], ['get_device_status', 'get_current_time'])
         self.assertTrue(all(e['result']['ok'] for e in results))
         self.assertEqual(len({e['turn_id'] for e in results}), 1)
-        self.assertEqual(results[0]['result']['data']['playback'], 'idle')
+        self.assertIn(results[0]['result']['data']['playback'], ['pending', 'playing'])
         self.assertEqual(results[1]['result']['data']['time_zone'], 'Asia/Shanghai')
         self.assertNotIn('face_observation', results[1]['result']['data'])
         self.assertNotIn('agent', results[1]['result']['data'])
         self.assertNotIn('connection_statistics', results[1]['result']['data'])
         self.assertEqual(self.bridge.latest_model['text'], '第一句。第二句。')
-        self.assertEqual(self.starts(), ['第一句。'])
+        self.assertEqual(self.starts(), ['我看看。'])
+        self.assertEqual(sum(e['event'] == 'agent.notice' for e in self.bridge.snapshot()['history']), 1)
         for request in requests[1:]:
             messages = request['messages']
             self.assertEqual(sum(m['role'] == 'user' and m['content'] == '查询当前状态' for m in messages), 1)
@@ -276,7 +331,11 @@ class DialogueTests(unittest.TestCase):
             returned = {m['tool_call_id'] for m in messages if m['role'] == 'tool'}
             self.assertEqual(calls, returned)
         self.board.player(5)
-        self.wait(lambda: len(self.starts()) == 2)
+        self.wait(lambda: self.starts() == ['我看看。', '第一句。'])
+        self.wait(lambda: self.bridge.latest_agent['playback'] == 'playing')
+        self.board.player(5)
+        self.wait(lambda: self.starts() == ['我看看。', '第一句。', '第二句。'])
+        self.wait(lambda: self.bridge.latest_agent['playback'] == 'playing')
         self.board.player(5)
         self.wait(lambda: self.bridge.latest_agent['reason'] == 'answer_completed')
 
@@ -329,7 +388,7 @@ class DialogueTests(unittest.TestCase):
                   and self.bridge.latest_model['turn_id'] == self.bridge.latest_agent['turn_id'])
         self.assertEqual(len(self.tool_results()), 2)
         self.assertEqual(len(self.http.requests), 3)
-        self.assertFalse(self.http.requests[-1][2].get('tools'))
+        self.assertEqual(self.http.requests[-1][2]['tool_choice'], 'none')
 
     def test_cancelled_tool_stream_cannot_execute(self):
         """An interrupted query cannot execute or publish its delayed tool calls."""
@@ -349,7 +408,7 @@ class DialogueTests(unittest.TestCase):
         self.wait(lambda: self.bridge.latest_agent['phase'] == 'error')
         self.assertEqual(self.bridge.latest_agent['reason'], 'model_timeout')
         self.assertGreaterEqual(len(self.tool_results()), 1)
-        self.assertFalse(self.starts())
+        self.assertEqual(self.starts(), ['我看看。'])
 
     def test_tool_identity_is_required(self):
         """Incomplete tool identities fail before dispatch."""

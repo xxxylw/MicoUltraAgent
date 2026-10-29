@@ -50,6 +50,7 @@
       "get_agent_status",
       "get_connection_statistics"
     ],
-    "max_calls_per_turn": 3
+    "max_calls_per_turn": 3,
+    "max_rounds_per_turn": 2
   }
 }

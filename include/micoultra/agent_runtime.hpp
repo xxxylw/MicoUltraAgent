@@ -58,7 +58,9 @@ class AgentRuntime {
     nlohmann::json exchanges_ = nlohmann::json::array();
     bool planning_ = false, video_connected_ = false;
     std::uint64_t video_epoch_ = 0;
-    int tool_calls_ = 0, steps_ = 0;
+    int tool_calls_ = 0, steps_ = 0, tool_rounds_ = 0;
+    bool tool_notice_ = false, repaired_ = false;
+    std::string draft_;
     std::optional<FaceFrame> latest_faces_;
     std::chrono::steady_clock::time_point started_ = std::chrono::steady_clock::now();
 

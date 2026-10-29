@@ -79,7 +79,8 @@ class CliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'config.json'
             for data in ['{"tools":{"enabled":["missing"]}}', '{"tools":{"enabled":["get_device_status","get_device_status"]}}',
-                         '{"tools":{"max_calls_per_turn":0}}', '{"context":{"time_zone":"../UTC"}}', '{"context":{"time_zone":"Missing/Zone"}}',
+                         '{"tools":{"max_calls_per_turn":0}}', '{"tools":{"max_rounds_per_turn":0}}',
+                         '{"tools":{"max_rounds_per_turn":3}}', '{"context":{"time_zone":"../UTC"}}', '{"context":{"time_zone":"Missing/Zone"}}',
                          '{"context":{"history_turns":33}}', '{"context":{"history_bytes":0}}', 'not-json', '[]', '{"board":{"port":70000}}',
                          '{"board":{"port":1.5}}', '{"board":{"port":true}}',
                          '{"logging":{"level":3}}', '{"video":{"enabled":1}}', '{"api_key":"private-secret"}']:

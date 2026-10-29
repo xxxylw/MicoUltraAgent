@@ -97,9 +97,10 @@ void read_config(const std::string& path, Config& config) {
         }
         if (data.contains("tools")) {
             const auto& value = data.at("tools");
-            require_keys(value, {"enabled", "max_calls_per_turn"}, "tools");
+            require_keys(value, {"enabled", "max_calls_per_turn", "max_rounds_per_turn"}, "tools");
             if (value.contains("enabled")) config.enabled_tools = value.at("enabled").get<std::vector<std::string>>();
             if (value.contains("max_calls_per_turn")) config.tool_max_calls = integer(value.at("max_calls_per_turn").dump(), "tools.max_calls_per_turn", 1, 8);
+            if (value.contains("max_rounds_per_turn")) config.tool_max_rounds = integer(value.at("max_rounds_per_turn").dump(), "tools.max_rounds_per_turn", 1, 2);
             if (config.enabled_tools.size() > Tools().size()) throw std::invalid_argument("too many enabled tools");
             std::set<std::string> unique(config.enabled_tools.begin(), config.enabled_tools.end());
             if (unique.size() != config.enabled_tools.size()) throw std::invalid_argument("duplicate enabled tool");
@@ -241,7 +242,7 @@ nlohmann::json describe(const Config& config) {
             {"timeouts", {{"connect_ms", config.connect_timeout_ms}, {"ack_ms", config.ack_timeout_ms}}},
             {"video", {{"port", config.video_port}, {"enabled", config.faces_enabled}, {"receive_images", config.receive_images}}},
             {"logging", {{"level", config.log_level}}},
-            {"tools", {{"enabled", config.enabled_tools}, {"max_calls_per_turn", config.tool_max_calls}}},
+            {"tools", {{"enabled", config.enabled_tools}, {"max_calls_per_turn", config.tool_max_calls}, {"max_rounds_per_turn", config.tool_max_rounds}}},
             {"context", {{"time_zone", config.context_time_zone}, {"history_turns", config.context_history_turns}, {"history_bytes", config.context_history_bytes}}},
             {"asr", {{"text_idle_ms", config.asr_text_idle_ms}}},
             {"agent", {{"name", config.agent_name}, {"wake_aliases", config.wake_aliases}, {"wake_timeout_ms", config.wake_timeout_ms}}},

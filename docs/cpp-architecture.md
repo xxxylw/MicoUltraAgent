@@ -67,7 +67,7 @@ KnowledgeBase、RobotExecutor、DisplayClient 和 RK ExpressionRenderer 是后�
 
 当前由 runtime.cpp 的 run 创建依赖，将 AiuiClient 和 ModelClient 注入 AgentRuntime；通过 dispatcher 订阅 ASR、连接、播放器、TTS 和人脸元数据事件，再 post 到 I/O executor 交给 AgentRuntime。人脸与图像已供日志和 Web 使用，尚未交由 AgentRuntime 做正式目标选择。
 
-AgentRuntime 负责对话、只读工具查询和播报，run 负责组装、启动和关闭；两者不合并业务职责。后续接入 KnowledgeBase、RobotExecutor 和 DisplayClient 时，仍由 run 创建并注入依赖，由 AgentRuntime 管理业务流程。所有需要播报的内容来自 LLM，不从表情映射或动作状态生成固定话术。
+AgentRuntime 负责对话、只读工具查询和播报，run 负责组装、启动和关闭；两者不合并业务职责。后续接入 KnowledgeBase、RobotExecutor 和 DisplayClient 时，仍由 run 创建并注入依赖，由 AgentRuntime 管理业务流程。事实回答来自 LLM；按用户指定，首次工具查询前由程序播报一次“我看看。”，不从表情映射或动作状态生成其他固定话术。
 
 #### 类型化事件分发（2026-10-27）
 
@@ -122,7 +122,7 @@ SDK 同步 Request 内部通过异步操作和 future 完成；AIUI 会主动推
 
 ## Agent 与动作规则
 
-所有用户可听的回复由 LLM 生成，包括确认问题与状态解释；程序管理真实事实、工具权限和执行流程。参考需求中的固定话术不作为模板播报。AgentRuntime 立即计算并通过 DisplayClient 更新表情，无需等待 LLM，也不要求每次变化都主动讲话。详细职责与 RK 显示设计见[状态与屏幕表情](expression-presentation.md)。
+事实回答、确认问题与状态解释由 LLM 生成；用户指定的工具查询提示“我看看。”由程序在首次调用前播报一次；程序管理真实事实、工具权限和执行流程。参考需求中的固定话术不作为模板播报。AgentRuntime 立即计算并通过 DisplayClient 更新表情，无需等待 LLM，也不要求每次变化都主动讲话。详细职责与 RK 显示设计见[状态与屏幕表情](expression-presentation.md)。
 
 1. 最终 ASR 进入 AgentRuntime，明确停止/取消意图优先走确定路径；有歧义时澄清。
 2. 模型接收背景 prompt、有界历史、相关资料及允许工具描述。
@@ -237,3 +237,9 @@ ConversationContext 归 AgentRuntime 所有，负责稳定 prompt、本轮可信
 在原有连接、播放和时间查询上，新增 get_face_observation、get_agent_status、get_connection_statistics，默认启用共六项。run 新增 FaceFrame 订阅，经 post 将元数据交给 AgentRuntime；AgentRuntime 只保留当前视觉连接的最新帧，视频换代或断开时清除，不做身份识别、说话人锁定或头部动作。
 
 FaceSnapshot 在工具实现中统一检查代次与 500ms 新鲜度；无数据/旧数据的数量为 null，新鲜空帧的数量才为 0。详情最多 8 张，总数和 truncated 明确给出。Agent 状态来自现有成员字段，通信计数调用 AiuiClient::Statistics；均不新增硬件查询或阻塞 I/O。扩展快照仅供工具执行，不逐次放入公共 system 消息；get_current_time 明确选取时间字段，避免带出其他状态。
+
+## 2026-10-29：自然工具循环与输出拦截
+
+修复此前将一次无调用回答丢弃后再请求最终回答的路径。启用工具时按完整步骤缓存正文：原生 tool_calls 交给 RunTools，首次调用排队一次用户指定的“我看看。”；没有调用的 stop 回答直接发布，不再生成另一份答案。最终正文在模型步骤完成后才进入网页和短句队列，提示与结果串行播放。
+
+工具调用批次默认且最多两轮（tools.max_rounds_per_turn=1–2），与单次调用数量预算分别计数。上限后保留 schema、设置 tool_choice=none 生成结果说明；一轮最多两次工具批次加一次结果请求，另仅允许一次格式纠正请求，整轮截止时间不续期。文本工具标签、XML/JSON/代码在发布前拦截，不从正文构造执行调用；允许一次明确协议纠正，重复异常安全结束。agent.notice 在 Web 独立显示，提示不作为事实回答或长期历史保存。
