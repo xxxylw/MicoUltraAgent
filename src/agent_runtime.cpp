@@ -7,6 +7,32 @@
 
 namespace flexiv::micoultra {
 namespace {
+bool HanAt(const std::string& text, std::size_t pos) {
+    if (pos + 2 >= text.size()) return false;
+    const auto a = static_cast<unsigned char>(text[pos]);
+    const auto b = static_cast<unsigned char>(text[pos + 1]);
+    const auto c = static_cast<unsigned char>(text[pos + 2]);
+    if ((a & 0xf0) != 0xe0 || (b & 0xc0) != 0x80 || (c & 0xc0) != 0x80) return false;
+    const auto code = ((a & 0x0fU) << 12) | ((b & 0x3fU) << 6) | (c & 0x3fU);
+    return (code >= 0x3400 && code <= 0x9fff) || (code >= 0xf900 && code <= 0xfaff);
+}
+std::string SpeechText(const std::string& text) {
+    std::string result;
+    for (std::size_t i = 0; i < text.size();) {
+        if (text[i] != ' ' && text[i] != '\t') { result += text[i++]; continue; }
+        auto end = i;
+        while (end < text.size() && (text[end] == ' ' || text[end] == '\t')) ++end;
+        auto previous = i == 0 ? 0 : i - 1;
+        while (previous > 0 && (static_cast<unsigned char>(text[previous]) & 0xc0) == 0x80) --previous;
+        const auto digit = [](char c) { return c >= '0' && c <= '9'; };
+        // Remove only Han/number gaps, preserving English, identifiers and numeric separators.
+        const bool remove = i > 0 && end < text.size() &&
+            ((HanAt(text, previous) && digit(text[end])) || (digit(text[i - 1]) && HanAt(text, end)));
+        if (!remove) result.append(text, i, end - i);
+        i = end;
+    }
+    return result;
+}
 bool Structured(const std::string& text) {
     return text.find_first_of("<>{}`") != std::string::npos || text.find("function=") != std::string::npos;
 }
@@ -285,7 +311,11 @@ void AgentRuntime::Pump() {
         if (!idle_ || fence_) { Emit("thinking", "playback_unknown"); return; }
         auto sentence = std::move(queue_.front()); queue_.pop_front();
         submitted_ = true; idle_ = false; began_ = false;
-        try { board_.Speak(sentence); }
+        try {
+            const auto spoken = SpeechText(sentence);
+            const auto id = board_.Speak(spoken);
+            sink_("speech.submitted", {{"turn_id", turn_}, {"command_id", id}, {"text", spoken}});
+        }
         catch (const std::exception&) { PlaybackUnknown("speech_submit_failed"); return; }
         const auto serial = ++play_serial_;
         playback_timer_.expires_after(std::chrono::seconds(10));

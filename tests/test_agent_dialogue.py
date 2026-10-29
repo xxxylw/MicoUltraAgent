@@ -121,6 +121,10 @@ class ModelHandler(http.server.BaseHTTPRequestHandler):
                 return
 
             texts = ['你好。'] if greeting else ['第一句。', '第二句。']
+            if mode == 'tts_spacing':
+                texts = ['我现在能看到 ', '1 个人。']
+            if mode == 'tts_formats':
+                texts = ['Mico 1 person，版本 1.2.3，距离 1.5 米，编号 AB 12，数字 1 2。']
             if mode == 'markup_repeat' or (mode == 'markup' and not any('native tool_calls' in m.get('content', '') for m in value['messages'])):
                 # Reproduce the screenshot, split even the opening tag across deltas.
                 texts = ['<', 'tool_', 'call>\n', '<function=get_video_observation>\n', '</function>\n</tool_call>']
@@ -253,6 +257,24 @@ class DialogueTests(unittest.TestCase):
 
     def tool_results(self):
         return [e for e in self.bridge.snapshot()['history'] if e['event'] == 'tool.result']
+
+    def test_chinese_count_spacing_is_cleaned_only_for_speech(self):
+        """Replay the observed model text and check the actual board TTS payload."""
+        self.http.mode = 'tts_spacing'
+        self.ask()
+        self.wait(lambda: bool(self.starts()))
+        self.assertEqual(self.starts(), ['我现在能看到1个人。'])
+        self.wait(lambda: self.bridge.latest_model and self.bridge.latest_model['done'])
+        self.assertEqual(self.bridge.latest_model['text'], '我现在能看到 1 个人。')
+        payloads = [e for _, e in self.bridge.events if e['event'] == 'speech.submitted']
+        self.assertEqual(payloads[-1]['text'], '我现在能看到1个人。')
+
+    def test_speech_spacing_preserves_english_and_numeric_formats(self):
+        """Clean only Han/number gaps; do not join words, IDs, versions or separate numbers."""
+        self.http.mode = 'tts_formats'
+        self.ask()
+        self.wait(lambda: bool(self.starts()))
+        self.assertEqual(self.starts(), ['Mico 1 person，版本1.2.3，距离1.5米，编号 AB 12，数字1 2。'])
 
     def test_no_tool_calls_use_the_same_answer_without_regeneration(self):
         """A normal stop response is already the answer; do not ask the model again."""
