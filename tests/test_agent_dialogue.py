@@ -372,6 +372,51 @@ class DialogueTests(unittest.TestCase):
         self.assertFalse(self.bridge.latest_vision['image']['attached'])
         self.assertEqual(self.bridge.latest_vision['image']['reason'], 'stale_frame')
 
+    def test_answer_reopens_conversation_without_another_wake(self):
+        """Wait for actual playback, accept a follow-up, then expire the idle window."""
+        self.ask()
+        self.wait(lambda: self.bridge.latest_model and self.bridge.latest_model['done']
+                  and self.bridge.latest_model['turn_id'] == self.bridge.latest_agent['turn_id'])
+        self.wait(lambda: self.bridge.latest_agent['playback'] == 'playing')
+        self.board.player(5)
+        self.wait(lambda: len(self.starts()) == 2)
+        self.wait(lambda: self.bridge.latest_agent['playback'] == 'playing')
+        self.board.player(5)
+        self.wait(lambda: self.bridge.latest_agent['reason'] == 'answer_completed')
+        self.assertEqual(self.bridge.latest_agent['phase'], 'listening')
+        self.assertTrue(self.bridge.latest_model['done'])
+        turn = self.bridge.latest_agent['turn_id']
+        self.board.say('继续说说你的能力')
+        self.wait(lambda: self.bridge.latest_agent['turn_id'] > turn)
+        self.wait(lambda: len(self.http.requests) == 2)
+        messages = self.http.requests[-1][2]['messages']
+        self.assertEqual(messages[-1]['content'], '继续说说你的能力')
+        self.assertTrue(any(m['role'] == 'assistant' and m['content'] == '第一句。第二句。' for m in messages))
+        self.wait(lambda: self.bridge.latest_model and self.bridge.latest_model['done']
+                  and self.bridge.latest_model['turn_id'] == self.bridge.latest_agent['turn_id'])
+        self.wait(lambda: self.bridge.latest_agent['playback'] == 'playing')
+        self.board.player(5)
+        self.wait(lambda: len(self.starts()) == 4)
+        self.wait(lambda: self.bridge.latest_agent['playback'] == 'playing')
+        self.board.player(5)
+        self.wait(lambda: self.bridge.latest_agent['reason'] == 'answer_completed')
+        self.wait(lambda: self.bridge.latest_agent['reason'] == 'wake_timeout')
+        requests = len(self.http.requests)
+        self.board.say('超时后的普通提问')
+        self.wait(lambda: any(e.get('kind') == 'ignored_asleep' for e in self.bridge.snapshot()['history']))
+        self.assertEqual(len(self.http.requests), requests)
+
+    def test_unknown_playback_closes_the_followup_window(self):
+        """Unattributed playback must not leave an active follow-up timer or listener."""
+        self.greet()
+        self.board.player(1)
+        self.wait(lambda: self.bridge.latest_agent['reason'] == 'external_playback_event')
+        self.board.say('异常后的普通提问')
+        self.wait(lambda: any(e.get('kind') == 'ignored_asleep' for e in self.bridge.snapshot()['history']))
+        self.assertFalse(self.http.requests)
+        time.sleep(1.1)
+        self.assertEqual(self.bridge.latest_agent['phase'], 'error')
+
     def test_chinese_count_spacing_is_cleaned_only_for_speech(self):
         """Replay the observed model text and check the actual board TTS payload."""
         self.http.mode = 'tts_spacing'

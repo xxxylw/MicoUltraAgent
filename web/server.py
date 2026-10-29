@@ -109,7 +109,7 @@ class Bridge:
                 self.latest_context = event
             elif name == 'agent.state':
                 self.latest_agent = event
-                if event['phase'] in ('listening', 'error') and event.get('reason') != 'greeting_completed':
+                if event['phase'] in ('listening', 'error') and event.get('reason') not in ('greeting_completed', 'answer_completed'):
                     self.latest_model = None
             elif name == 'model.delta':
                 if self.latest_model is None or self.latest_model['turn_id'] != event['turn_id']:

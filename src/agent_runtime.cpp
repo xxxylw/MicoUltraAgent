@@ -75,7 +75,7 @@ void AgentRuntime::Emit(const std::string& phase, const std::string& reason) {
         {"name", config_.agent_name}, {"wake_aliases", config_.wake_aliases}, {"enabled", config_.llm_enabled},
         {"model", config_.llm_model}, {"model_generating", generating_}, {"greeting", greeting_},
         {"playback", idle_ ? "idle" : submitted_ ? (began_ ? "playing" : "pending") : "unknown"},
-        {"requires_idle_confirmation", fence_}, {"queued_sentences", queue_.size()}, {"vision_enabled", vision_enabled_}});
+        {"requires_idle_confirmation", fence_}, {"queued_sentences", queue_.size()}, {"vision_enabled", vision_enabled_}, {"wake_timeout_ms", config_.wake_timeout_ms}});
 }
 
 void AgentRuntime::Cancel(bool stop_audio) {
@@ -318,6 +318,8 @@ void AgentRuntime::Split(bool final) {
 }
 
 void AgentRuntime::PlaybackUnknown(const std::string& reason) {
+    waiting_ = false;
+    wake_timer_.cancel();
     context_.Finish(turn_, "", false);
     playback_timer_.cancel(); ++play_serial_;
     idle_ = submitted_ = began_ = false; fence_ = true;
@@ -348,9 +350,8 @@ void AgentRuntime::Pump() {
         context_.Finish(turn_, answer_, true);
         const bool was_greeting = greeting_;
         done_ = greeting_ = false;
-        Emit("idle", "answer_completed");
         answer_.clear(); question_.clear();
-        if (was_greeting) WaitForQuestion("greeting_completed");
+        WaitForQuestion(was_greeting ? "greeting_completed" : "answer_completed");
     }
 }
 

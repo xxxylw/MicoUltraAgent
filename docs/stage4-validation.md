@@ -160,3 +160,11 @@ ImageFrame 沿用 epoch 并增加 steady_clock 接收时间。图片缓存仅在
 隔离 Chrome 用 /usr/bin/python3 web/test_browser.py --debug-port 9227 --skip-screenshots 检查：复选框提交布尔值、状态回显、既有流式气泡/转义/取消/恢复、人脸叠框、390px 布局均通过，JS 异常 0。浏览器 POST 命令全被拦截，没有启用真实上传；截图已禁用。使用的两张 2×2 单色 JPEG 为合成测试资产，不是现场摄像头画面。Python/JS 语法及 git diff --check 通过。
 
 新版 Web 已运行，HTTP /api/state 正常，语音/视频 ready=true，生效 vision.enabled=false、max_frame_age_ms=1500、max_image_bytes=524288；未改用户私密配置或主动调用真实百炼，未将真实摄像头图像发给模型。实际模型接受图片及识别效果仍待用户勾选后现场验收。开关旁明确说明发送至模型，旧 stop 后 unknown 的人工空闲确认限制保留。
+
+## 2026-10-29：回答后连续追问
+
+用户反馈“聊两句就结束，需要重新唤醒”。原 Pump 只在唤醒招呼后调用 WaitForQuestion，普通问题回答完成后 Emit(idle, answer_completed) 且 waiting_=false。用真实 C++＋本机模拟模型/板端重现，新增测试先失败于 phase=idle 而不是 listening。原因是上位机状态转换，并非百炼上下文长度或单问题两轮工具预算。
+
+修改为每次完整回答实际播完后提交历史，统一进入 WaitForQuestion；沿用 agent.wake_timeout_ms（当前 15000ms）并从最后一句 COMPLETED 后重新计时。下一条有效 Final 可直接提问，StartModel 取消等待定时器并按新问题重置工具预算。停止、断连及模型失败继续结束等待；PlaybackUnknown 明确清除 waiting_ 和定时器，防止错误后继续接收追问或超时回调覆盖 error。Web 在 answer_completed 的 listening 状态保留完成回答快照，提示可直接追问。
+
+GCC 12 增量构建通过；ctest --test-dir build-gcc12 -R '^(agent_dialogue|web_panel)$' --output-on-failure 为 2/2 通过，agent_dialogue 共 30 个集成用例。新用例验证无再次唤醒的下一问、完整历史承接、超时后忽略普通 Final，以及播放 unknown 后不保持等待。Python/JS 语法和 git diff --check 通过。未请求真实百炼或发送实体播报测试语音。重启前用户的附图偏好为开启，将恢复同一运行时偏好，不修改私密配置；该设置命令本身不触发图片提交。

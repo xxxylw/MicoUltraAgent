@@ -249,3 +249,7 @@ FaceSnapshot 在工具实现中统一检查代次与 500ms 新鲜度；无数据
 新增可选 vision 配置和 Web set_vision 开关，默认不发送图片。AgentRuntime 持有最新的有界 JPEG 副本；Runtime 的 ImageFrame 回调只更新缓存、不产生嵌套分发，因此可在现有 I/O executor 上同步调用，避免把每帧大字节数组复制进 post 队列。ASR Final 入口冻结 shared_ptr，再按原方式 post 对话处理，StartModel 只在有效问题中校验连接代次/帧龄并编码。
 
 ConversationContext::Begin 接受可选 JPEG data URL，将当前 user.content 组装为 text/image_url 数组；pending 历史仍是原问题字符串，Continue 沿用固定图像，Finish/取消释放本轮图像消息。HTTP 适配无需另建上传通路。图片只在当前问题上下文存在，不进入历史/诊断；vision.snapshot 提供附图元数据。关闭开关对后续问题生效，不撤回已提交的当前问题。完整边界见 vision-input.md。
+
+## 2026-10-29：回答后连续追问
+
+AgentRuntime::Pump 在回答已生成、短句队列为空且最后一次播放完成后提交历史，并统一调用 WaitForQuestion；普通回答与唤醒招呼均进入 listening。等待窗口复用 agent.wake_timeout_ms，每次播报完成重新计时，StartModel 时取消；不引入新的会话控制模块。对话连续追问与单问题内最多两轮工具调用分别管理。播放 unknown 会清除 waiting_ 并取消等待定时器，防止异常后继续接受追问或迟到定时器覆盖 error。Web 在 answer_completed 的 listening 状态保留完成回答快照。
