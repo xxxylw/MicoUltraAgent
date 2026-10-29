@@ -29,6 +29,19 @@ int main(int argc, char** argv) {
     auto facts = context.Snapshot()["runtime_facts"];
     Check(facts["local_date"] == "2026-10-27" && facts["weekday_iso"] == 2);
     Check(facts["device"]["playback"] == "unknown" && first[2]["role"] == "user");
+    now += std::chrono::seconds(2);
+    auto calls = nlohmann::json::array({{{"role", "assistant"}, {"content", ""},
+        {"tool_calls", nlohmann::json::array({{{"id", "one"}, {"type", "function"},
+            {"function", {{"name", "get_current_time"}, {"arguments", "{}"}}}}})}},
+        {{"role", "tool"}, {"tool_call_id", "one"}, {"content", "snapshot"}}});
+    auto continued = context.Continue(1, {{"playback", "idle"}}, calls);
+    Check(continued.size() == first.size() + 2 && continued[0] == first[0]);
+    Check(continued[3] == first[3] && continued.back()["tool_call_id"] == "one");
+    Check(context.Snapshot()["runtime_facts"]["local_date"] == "2026-10-28");
+    Check(context.Snapshot()["runtime_facts"]["device"]["playback"] == "idle");
+    bool stale_rejected = false;
+    try { context.Continue(99, {}, {}); } catch (const std::logic_error&) { stale_rejected = true; }
+    Check(stale_rejected);
     context.Finish(1, "reply", true);
     now += std::chrono::seconds(2);
     auto next = context.Begin(2, "today?", {});

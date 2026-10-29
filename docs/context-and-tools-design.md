@@ -1,6 +1,6 @@
 # Mico 上下文与工具调用设计
 
-2026-10-28。状态：上下文注入已实现，工具调用部分仍是后续设计；ModelClient 当前仍拒绝 tool_calls。
+2026-10-28。状态：上下文注入已实现；2026-10-29 已接入只读工具循环，实际范围和限制见文末。
 
 ## 目标与模块
 
@@ -126,7 +126,7 @@ ModelClient 的接口 seam 保持为 Generate(request, handler)、Cancel()；req
 }
 ```
 
-Schema、工具名称和执行逻辑保留在代码，配置只选择启用项和预算。未知工具配置启动时报错，不静默忽略。当前仓库尚未接受上述两个配置段，实施时再扩展验证器。
+Schema、工具名称和执行逻辑保留在代码，配置只选择启用项和预算。未知工具配置启动时报错，不静默忽略。当前已支持 context；tools 配置以文末实际实现为准，尚未提供独立 timeout_ms。
 
 ## 验收条件
 
@@ -152,6 +152,18 @@ Schema、工具名称和执行逻辑保留在代码，配置只选择启用项�
 
 `context.time_zone` 默认 Asia/Shanghai，要求主机安装对应 IANA tzdata。POSIX 时区是进程级设置：启动工作线程前固定，修改配置须重启；同进程不支持多个不同时区的 Agent。耗时计时仍使用 steady_clock。`history_turns` 默认 6，`history_bytes` 默认 32768，按完整 user/assistant 轮次淘汰，单轮超限则不保留。只有回答全部播报完成才提交历史，取消、失败及播放未知时丢弃本轮；网页展示记录与模型历史相互独立。
 
-KnowledgeSnippet 仅是未来 KnowledgeBase 的有来源片段入口，单请求最多 8 段/8192 序列化字节，整段超限则停止加入。资料采用 user 参考消息，不提升到 system，且不永久写入对话历史。目前没有接入检索器，也没有工具执行循环；不暴露无法执行的工具 schema。
+KnowledgeSnippet 仅是未来 KnowledgeBase 的有来源片段入口，单请求最多 8 段/8192 序列化字节，整段超限则停止加入。资料采用 user 参考消息，不提升到 system，且不永久写入对话历史。目前没有接入检索器；工具循环只发布已启用且可执行的 schema。
 
 `context.snapshot` 和 `/api/state` 的 context 字段仅输出本次事实、规则版本和历史轮数，不输出完整 prompt、对话、知识片段或密钥。设备快照目前只含控制连接与播放器状态，unknown 如实保留；不伪造视觉或机械执行状态。
+
+## 2026-10-29：首版只读工具实现
+
+已实现 tools.hpp/.cpp 注册表：每个 ToolSpec 绑定名称、说明、parameters、validate 和 read。首批为 get_device_status、get_playback_status、get_current_time，均接受空对象参数。启用清单与 max_calls_per_turn 由统一配置选择；未知/重复配置拒绝启动。
+
+ModelClient 的 Generate 接收可选 tools，按 index 拼接 id/name/arguments，直到 finish_reason=tool_calls 且收到 [DONE] 后发布完整 tools 事件（JSON 调用数组）。同一步最多 8 个调用，单调用载荷最多 8192 字节，ID 必填、同批唯一、最多 256 字节；现有文本/事件/网络体上限继续生效。参数 JSON 和各工具约束在分发前校验。
+
+AgentRuntime 保留同一 turn_id，串行分发每批，向 ConversationContext::Continue 提供完整 assistant/tool 消息关系；Continue 每步刷新可信事实，不重复用户问题。默认每轮 3 次调用尝试，未知/非法调用也消费预算；超额条目返回明确错误，整批全部回填。最多 max_calls_per_turn+2 次模型请求（含一个无工具收尾），并共享 llm.timeout_ms 整轮截止时间。
+
+查询阶段不播报、不显示模型草稿；结束查询后单独发无工具流式回答，复用原短句队列。这里额外一轮模型请求是明确的延迟成本。唤醒招呼和禁用工具时保留原直接流式路径。取消、断连及旧轮次隔离沿用原机制。没有修改固件播放语义或解除 unknown 限制。
+
+工具消息为本轮临时上下文，后续历史只保留完整播报后的 user/assistant 最终问答，避免旧状态冒充实时查询。网页时间线与有界历史记录 agent.step/tool.started/tool.result；不输出工具参数或系统 prompt。当前工具是同步本地读快照，不提供异步外部工具接口或单次 5 秒超时；以后接外部 I/O 时须实现取消与超时，不得直接加阻塞处理函数。

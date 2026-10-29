@@ -17,7 +17,7 @@ find_package(ZLIB 1.2.11 REQUIRED)
 find_package(Threads REQUIRED)
 find_package(OpenSSL 3.0 REQUIRED)
 
-add_library(micoultra_core src/model_client.cpp src/conversation_context.cpp src/agent_runtime.cpp src/config.cpp src/io_context_runner.cpp src/runtime.cpp
+add_library(micoultra_core src/model_client.cpp src/tools.cpp src/conversation_context.cpp src/agent_runtime.cpp src/config.cpp src/io_context_runner.cpp src/runtime.cpp
   src/aiui_client.cpp src/aiui_event_logger.cpp src/web/stdio_bridge.cpp src/aiui/channel.cpp src/aiui/protocol.cpp)
 target_include_directories(micoultra_core PUBLIC include PRIVATE src)
 target_link_libraries(micoultra_core PUBLIC Boost::headers nlohmann_json::nlohmann_json
@@ -29,6 +29,9 @@ target_compile_options(micoultra-agent PRIVATE -Wall -Wextra -Wpedantic -Wconver
 
 include(CTest)
 if(BUILD_TESTING)
+  add_executable(tools_test tests/tools_test.cpp)
+  target_link_libraries(tools_test PRIVATE micoultra_core)
+  add_test(NAME tools COMMAND tools_test)
   add_executable(conversation_context_test tests/conversation_context_test.cpp)
   target_link_libraries(conversation_context_test PRIVATE micoultra_core)
   add_test(NAME conversation_context COMMAND conversation_context_test)

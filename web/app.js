@@ -110,6 +110,13 @@ function handle(e){
     if(e.kind==='ignored_busy')$('dialogue-help').textContent=`正在回答中；说“你好 ${state.agentName}”可以打断。`;
     return;
   }
+  if(e.event==='agent.step'){
+    timeline(e,`模型步骤 ${e.step} · ${e.planning?'查询阶段':'回答阶段'}`);return;
+  }
+  if(e.event==='tool.started'||e.event==='tool.result'){
+    const status=e.event==='tool.started'?'查询中':e.result?.ok?'完成':`失败 · ${e.result?.error||'unknown'}`;
+    timeline(e,`工具 ${e.name} · ${status}${e.result?' · '+JSON.stringify(e.result):''}`);return;
+  }
   if(e.event==='model.delta'){
     if(state.agent&&e.turn_id!==state.agent.turn_id)return;
     if(state.modelTurn!==e.turn_id){state.modelTurn=e.turn_id;state.modelText='';}

@@ -83,6 +83,41 @@ class ModelHandler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         try:
             self.wfile.write(b': keepalive\r\n\r\n')
+            if mode.startswith('tools_') and value.get('tools'):
+                prior = sum(m['role'] == 'tool' for m in value['messages'])
+                def event(delta, reason=None):
+                    body = {'choices': [{'index': 0, 'delta': delta, 'finish_reason': reason}]}
+                    encoded = ('data: ' + json.dumps(body, ensure_ascii=False) + '\n\n').encode()
+                    for start in range(0, len(encoded), 7):
+                        self.wfile.write(encoded[start:start + 7])
+                        self.wfile.flush()
+                event({'content': '查询前说明不应播报。'})
+                if mode == 'tools_deadline':
+                    time.sleep(.45)
+                if mode == 'tools_stall':
+                    self.server.release.wait(3)
+                if mode == 'tools_chain' and prior >= 2:
+                    event({'content': '草稿也不应播报。'})
+                    event({}, 'stop')
+                else:
+                    specs = [('get_device_status' if prior == 0 else 'get_current_time', '{}')]
+                    if mode == 'tools_batch':
+                        specs = [('not_registered', '{}'), ('get_playback_status', '{"extra":1}'),
+                                 ('get_device_status', '{}'), ('get_current_time', '{}')]
+                    for index, (name, arguments) in enumerate(specs):
+                        ident = f'call-{prior}-{index}'
+                        if mode == 'tools_bad_ids':
+                            specs = []
+                            ident = ''
+                        event({'tool_calls': [{'index': index, 'id': ident, 'type': 'function',
+                                              'function': {'name': name[:5], 'arguments': arguments[:1]}}]})
+                        event({'tool_calls': [{'index': index, 'function': {
+                            'name': name[5:], 'arguments': arguments[1:]}}]})
+                    event({}, 'tool_calls')
+                self.wfile.write(b'data: [DONE]\n\n')
+                self.wfile.flush()
+                return
+
             for index, text in enumerate(['你好。'] if greeting else ['第一句。', '第二句。']):
                 body = {'choices': [{'index': 0, 'delta': {'content': text}, 'finish_reason': None}]}
                 encoded = ('data: ' + json.dumps(body, ensure_ascii=False) + '\r\n\r\n').encode()
@@ -130,7 +165,7 @@ class DialogueTests(unittest.TestCase):
         self.http.release = threading.Event()
         self.thread = threading.Thread(target=self.http.serve_forever, daemon=True)
         self.thread.start()
-        config = {'board': {'host': '127.0.0.1', 'port': self.board.sockets[0].getsockname()[1]},
+        config = {'tools': {'enabled': []}, 'board': {'host': '127.0.0.1', 'port': self.board.sockets[0].getsockname()[1]},
                   'video': {'port': self.board.sockets[1].getsockname()[1]},
                   'agent': {'name': 'MICO', 'wake_aliases': ['miko', 'Michael'], 'wake_timeout_ms': 1000, 'system_prompt': 'Fixture system prompt.'},
                   'llm': {'enabled': True, 'provider': 'bailian', 'model': 'fixture',
@@ -168,7 +203,8 @@ class DialogueTests(unittest.TestCase):
         """A wake calls the model with system context and waits for its greeting playback."""
         self.board.say(text)
         self.wait(lambda: self.starts() == ['你好。'])
-        self.wait(lambda: self.bridge.latest_model and self.bridge.latest_model['done'])
+        self.wait(lambda: self.bridge.latest_model and self.bridge.latest_model['done']
+                  and self.bridge.latest_model['turn_id'] == self.bridge.latest_agent['turn_id'])
         request = self.http.requests[-1][2]
         self.assertEqual(request['messages'][0]['role'], 'system')
         self.assertIn('Fixture system prompt.', request['messages'][0]['content'])
@@ -188,6 +224,106 @@ class DialogueTests(unittest.TestCase):
     def ask(self):
         self.greet()
         self.board.say('介绍一下自己')
+
+    def enable_tools(self, mode, budget=3, timeout_ms=4000):
+        """Restart only the fixture agent with tools enabled."""
+        self.bridge.close()
+        self.config['tools'] = {'enabled': ['get_device_status', 'get_playback_status', 'get_current_time'],
+                                'max_calls_per_turn': budget}
+        self.config['llm']['timeout_ms'] = timeout_ms
+        path = self.root / 'tools-config.json'
+        path.write_text(json.dumps(self.config))
+        self.bridge = panel.Bridge([EXECUTABLE, '--web-stdio', '--config', str(path)], self.root / 'tools.jsonl')
+        self.wait(lambda: self.bridge.connections.get('control', {}).get('ready'))
+        self.wait(lambda: self.bridge.latest_agent is not None)
+        self.bridge.command({'action': 'confirm_idle'})
+        self.wait(lambda: self.bridge.latest_agent['reason'] == 'operator_confirmed_idle')
+        self.http.mode = mode
+        self.greet()
+        greeting_turn = self.bridge.latest_agent['turn_id']
+        self.board.say('查询当前状态')
+        self.wait(lambda: self.bridge.latest_agent['turn_id'] > greeting_turn)
+
+    def tool_results(self):
+        return [e for e in self.bridge.snapshot()['history'] if e['event'] == 'tool.result']
+
+    def test_tools_chain_and_final_stream(self):
+        """Dependent steps keep one turn, refresh facts and stream only the final answer."""
+        self.enable_tools('tools_chain')
+        self.wait(lambda: self.bridge.latest_model and self.bridge.latest_model['done']
+                  and self.bridge.latest_model['turn_id'] == self.bridge.latest_agent['turn_id'])
+        requests = [r[2] for r in self.http.requests]
+        self.assertEqual(len(requests), 4)
+        self.assertEqual([bool(r.get('tools')) for r in requests], [True, True, True, False])
+        results = self.tool_results()
+        self.assertEqual([e['name'] for e in results], ['get_device_status', 'get_current_time'])
+        self.assertTrue(all(e['result']['ok'] for e in results))
+        self.assertEqual(len({e['turn_id'] for e in results}), 1)
+        self.assertEqual(results[0]['result']['data']['playback'], 'idle')
+        self.assertEqual(results[1]['result']['data']['time_zone'], 'Asia/Shanghai')
+        self.assertEqual(self.bridge.latest_model['text'], '第一句。第二句。')
+        self.assertEqual(self.starts(), ['第一句。'])
+        for request in requests[1:]:
+            messages = request['messages']
+            self.assertEqual(sum(m['role'] == 'user' and m['content'] == '查询当前状态' for m in messages), 1)
+            calls = {c['id'] for m in messages for c in m.get('tool_calls', [])}
+            returned = {m['tool_call_id'] for m in messages if m['role'] == 'tool'}
+            self.assertEqual(calls, returned)
+        self.board.player(5)
+        self.wait(lambda: len(self.starts()) == 2)
+        self.board.player(5)
+        self.wait(lambda: self.bridge.latest_agent['reason'] == 'answer_completed')
+
+    def test_tools_batch_errors_and_budget(self):
+        """Every call receives a result, including unknown, invalid and over-budget calls."""
+        self.enable_tools('tools_batch')
+        self.wait(lambda: self.bridge.latest_model and self.bridge.latest_model['done']
+                  and self.bridge.latest_model['turn_id'] == self.bridge.latest_agent['turn_id'])
+        results = [e['result'] for e in self.tool_results()]
+        self.assertEqual(len(results), 4)
+        self.assertEqual(results[0]['error'], 'unknown_or_disabled_tool')
+        self.assertEqual(results[1]['error'], 'invalid_arguments')
+        self.assertTrue(results[2]['ok'])
+        self.assertEqual(results[3]['error'], 'tool_budget_exhausted')
+        self.assertEqual(len(self.http.requests), 2)
+        self.assertEqual(self.http.requests[-1][2]['tool_choice'], 'none')
+
+    def test_tools_loop_is_bounded(self):
+        """Repeated queries exhaust the budget and force a tool-free final response."""
+        self.enable_tools('tools_loop', budget=2)
+        self.wait(lambda: self.bridge.latest_model and self.bridge.latest_model['done']
+                  and self.bridge.latest_model['turn_id'] == self.bridge.latest_agent['turn_id'])
+        self.assertEqual(len(self.tool_results()), 2)
+        self.assertEqual(len(self.http.requests), 3)
+        self.assertFalse(self.http.requests[-1][2].get('tools'))
+
+    def test_cancelled_tool_stream_cannot_execute(self):
+        """An interrupted query cannot execute or publish its delayed tool calls."""
+        self.enable_tools('tools_stall')
+        self.wait(lambda: len(self.http.requests) == 1)
+        old_turn = self.bridge.latest_agent['turn_id']
+        self.bridge.command({'action': 'stop'})
+        self.wait(lambda: self.bridge.latest_agent['turn_id'] > old_turn)
+        self.http.release.set()
+        time.sleep(.3)
+        self.assertFalse(self.tool_results())
+        self.assertFalse(self.starts())
+
+    def test_tool_steps_share_one_deadline(self):
+        """Starting another model step does not reset the whole-turn deadline."""
+        self.enable_tools('tools_deadline', timeout_ms=1000)
+        self.wait(lambda: self.bridge.latest_agent['phase'] == 'error')
+        self.assertEqual(self.bridge.latest_agent['reason'], 'model_timeout')
+        self.assertGreaterEqual(len(self.tool_results()), 1)
+        self.assertFalse(self.starts())
+
+    def test_tool_identity_is_required(self):
+        """Incomplete tool identities fail before dispatch."""
+        self.enable_tools('tools_bad_ids')
+        self.wait(lambda: self.bridge.latest_agent['phase'] == 'error')
+        self.assertEqual(self.bridge.latest_agent['reason'], 'model_invalid_stream')
+        self.assertFalse(self.tool_results())
+        self.assertFalse(self.starts())
 
     def test_configured_wake_aliases(self):
         """Each spelling alias generates a prompt-backed greeting, not a fixed reply."""

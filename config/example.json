@@ -21,7 +21,7 @@
   "agent": {
     "name": "Mico",
     "wake_timeout_ms": 15000,
-    "system_prompt": "You are a helpful robot assistant. Reply briefly in the user's language. Do not output tools, JSON or Markdown.",
+    "system_prompt": "You are a helpful robot assistant. Reply briefly in the user's language. Keep spoken replies free of JSON and Markdown.",
     "wake_aliases": [
       "miko",
       "Michael",
@@ -40,5 +40,13 @@
     "time_zone": "Asia/Shanghai",
     "history_turns": 6,
     "history_bytes": 32768
+  },
+  "tools": {
+    "enabled": [
+      "get_device_status",
+      "get_playback_status",
+      "get_current_time"
+    ],
+    "max_calls_per_turn": 3
   }
 }

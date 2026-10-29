@@ -1,4 +1,6 @@
 #include "micoultra/config.hpp"
+#include "micoultra/tools.hpp"
+#include <set>
 
 #include <algorithm>
 #include <charconv>
@@ -49,7 +51,7 @@ void read_config(const std::string& path, Config& config) {
         throw std::invalid_argument("invalid JSON config");
     }
     // Reject unknown keys before reading each config section.
-    require_keys(data, {"board", "video", "timeouts", "logging", "asr", "agent", "llm", "context"}, "config");
+    require_keys(data, {"board", "video", "timeouts", "logging", "asr", "agent", "llm", "context", "tools"}, "config");
     try {
         if (data.contains("board")) {
             const auto& board = data.at("board");
@@ -92,6 +94,16 @@ void read_config(const std::string& path, Config& config) {
             if (value.contains("wake_aliases")) config.wake_aliases = value.at("wake_aliases").get<std::vector<std::string>>();
             if (value.contains("system_prompt")) config.system_prompt = value.at("system_prompt").get<std::string>();
             if (value.contains("wake_timeout_ms")) config.wake_timeout_ms = integer(value.at("wake_timeout_ms").dump(), "agent.wake_timeout_ms", 1000, 120000);
+        }
+        if (data.contains("tools")) {
+            const auto& value = data.at("tools");
+            require_keys(value, {"enabled", "max_calls_per_turn"}, "tools");
+            if (value.contains("enabled")) config.enabled_tools = value.at("enabled").get<std::vector<std::string>>();
+            if (value.contains("max_calls_per_turn")) config.tool_max_calls = integer(value.at("max_calls_per_turn").dump(), "tools.max_calls_per_turn", 1, 8);
+            if (config.enabled_tools.size() > Tools().size()) throw std::invalid_argument("too many enabled tools");
+            std::set<std::string> unique(config.enabled_tools.begin(), config.enabled_tools.end());
+            if (unique.size() != config.enabled_tools.size()) throw std::invalid_argument("duplicate enabled tool");
+            (void)ToolSchemas(config.enabled_tools);
         }
         if (data.contains("context")) {
             const auto& value = data.at("context");
@@ -229,6 +241,7 @@ nlohmann::json describe(const Config& config) {
             {"timeouts", {{"connect_ms", config.connect_timeout_ms}, {"ack_ms", config.ack_timeout_ms}}},
             {"video", {{"port", config.video_port}, {"enabled", config.faces_enabled}, {"receive_images", config.receive_images}}},
             {"logging", {{"level", config.log_level}}},
+            {"tools", {{"enabled", config.enabled_tools}, {"max_calls_per_turn", config.tool_max_calls}}},
             {"context", {{"time_zone", config.context_time_zone}, {"history_turns", config.context_history_turns}, {"history_bytes", config.context_history_bytes}}},
             {"asr", {{"text_idle_ms", config.asr_text_idle_ms}}},
             {"agent", {{"name", config.agent_name}, {"wake_aliases", config.wake_aliases}, {"wake_timeout_ms", config.wake_timeout_ms}}},

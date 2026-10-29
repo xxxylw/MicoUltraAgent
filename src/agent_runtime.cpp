@@ -1,4 +1,5 @@
 #include "micoultra/agent_runtime.hpp"
+#include "micoultra/tools.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -23,7 +24,7 @@ std::string Normalize(std::string text) {
 AgentRuntime::AgentRuntime(boost::asio::io_context& io, const Config& config, AiuiClient& board,
                            ModelClient& model, Sink sink)
     : io_(io), config_(config), board_(board), model_(model), sink_(std::move(sink)),
-      wake_timer_(io), playback_timer_(io), context_(config) {}
+      wake_timer_(io), playback_timer_(io), turn_timer_(io), context_(config) {}
 
 bool AgentRuntime::Wake(const std::string& text) const {
     const auto normalized = Normalize(text), name = Normalize(config_.agent_name);
@@ -55,8 +56,9 @@ void AgentRuntime::Cancel(bool stop_audio) {
     context_.Finish(turn_, "", false);
     ++turn_;
     waiting_ = generating_ = done_ = greeting_ = false;
-    wake_timer_.cancel(); playback_timer_.cancel(); ++play_serial_;
+    wake_timer_.cancel(); playback_timer_.cancel(); turn_timer_.cancel(); ++play_serial_;
     model_.Cancel(); queue_.clear(); buffer_.clear(); answer_.clear(); question_.clear();
+    exchanges_.clear();
     // No wire request ID is available on EVENT_TTS. A cancelled playback cannot safely unlock a later turn.
     if (stop_audio && (submitted_ || !idle_)) {
         idle_ = false; fence_ = true;
@@ -104,15 +106,63 @@ void AgentRuntime::StartModel(const std::string& question, bool greeting) {
     question_ = question; answer_.clear(); buffer_.clear();
     generating_ = true; done_ = false;
     Emit("thinking", "model_requested");
+    tool_calls_ = steps_ = 0;
+    exchanges_ = nlohmann::json::array();
+    const auto turn = turn_;
+    turn_timer_.expires_after(std::chrono::milliseconds(config_.llm_timeout_ms));
+    turn_timer_.async_wait([this, turn](const boost::system::error_code& e) {
+        if (!e && !stopped_ && turn == turn_ && generating_) ModelResult(turn, "error", "model_timeout");
+    });
+    try {
+        (void)context_.Begin(turn, question_, DeviceSnapshot());
+        RequestStep(!greeting && !config_.enabled_tools.empty());
+    } catch (const std::exception&) { ModelResult(turn, "error", "model_start_failed"); }
+}
+
+nlohmann::json AgentRuntime::DeviceSnapshot() const {
+    return {{"control_connected", connected_}, {"control_epoch", epoch_},
+        {"video_connected", video_connected_}, {"video_epoch", video_epoch_},
+        {"playback", idle_ ? "idle" : submitted_ ? (began_ ? "playing" : "pending") : "unknown"},
+        {"requires_idle_confirmation", fence_}};
+}
+
+void AgentRuntime::RequestStep(bool planning) {
+    planning_ = planning;
+    // At most max_calls + 1 query steps, plus one no-tool final answer.
+    if (++steps_ > config_.tool_max_calls + 2) { ModelResult(turn_, "error", "model_step_limit"); return; }
     const auto turn = turn_;
     try {
-        auto messages = context_.Begin(turn, question_, {{"control_connected", connected_},
-            {"playback", idle_ ? "idle" : submitted_ ? (began_ ? "playing" : "pending") : "unknown"}});
+        const auto messages = context_.Continue(turn, DeviceSnapshot(), exchanges_);
         sink_("context.snapshot", context_.Snapshot());
+        sink_("agent.step", {{"turn_id", turn}, {"step", steps_}, {"planning", planning}});
         model_.Generate(messages, [this, turn](const std::string& phase, const std::string& text) {
             if (!stopped_ && turn == turn_) ModelResult(turn, phase, text);
-        });
+        }, planning ? ToolSchemas(config_.enabled_tools) : nlohmann::json::array());
     } catch (const std::exception&) { ModelResult(turn, "error", "model_start_failed"); }
+}
+
+void AgentRuntime::RunTools(const nlohmann::json& calls) {
+    auto batch = nlohmann::json::array();
+    batch.push_back({{"role", "assistant"}, {"content", ""}, {"tool_calls", calls}});
+    for (const auto& call : calls) {
+        const auto name = call.at("function").at("name").get<std::string>();
+        const auto id = call.at("id").get<std::string>();
+        // These handlers only read local snapshots. Future I/O tools must be asynchronous.
+        (void)context_.Continue(turn_, DeviceSnapshot(), exchanges_);
+        const auto facts = context_.Snapshot().at("runtime_facts");
+        auto result = nlohmann::json{{"ok", false}, {"error", "tool_budget_exhausted"},
+            {"source", "host_runtime"}, {"observed_at", facts.at("observed_at")}};
+        if (tool_calls_ < config_.tool_max_calls) {
+            ++tool_calls_;
+            sink_("tool.started", {{"turn_id", turn_}, {"step", steps_}, {"call_id", id}, {"name", name}});
+            result = ExecuteTool(config_.enabled_tools, name,
+                call.at("function").at("arguments").get<std::string>(), facts);
+        }
+        sink_("tool.result", {{"turn_id", turn_}, {"step", steps_}, {"call_id", id}, {"name", name}, {"result", result}});
+        batch.push_back({{"role", "tool"}, {"tool_call_id", id}, {"content", result.dump()}});
+    }
+    for (const auto& message : batch) exchanges_.push_back(message);
+    RequestStep(tool_calls_ < config_.tool_max_calls);
 }
 
 void AgentRuntime::ModelResult(std::uint64_t turn, const std::string& phase, const std::string& text) {
@@ -120,6 +170,15 @@ void AgentRuntime::ModelResult(std::uint64_t turn, const std::string& phase, con
     if (phase == "error") {
         Cancel(true); Emit("error", text); return;
     }
+    if (planning_) {
+        // Query-stage text may precede a later tool call; never send it to speech or chat.
+        if (phase == "tools") {
+            try { RunTools(nlohmann::json::parse(text)); }
+            catch (const std::exception&) { ModelResult(turn, "error", "tool_step_failed"); }
+        } else if (phase == "done") RequestStep(false);
+        return;
+    }
+    if (phase == "tools") { ModelResult(turn, "error", "unexpected_tool_call"); return; }
     if (phase == "delta") {
         if (answer_.size() + text.size() > 32768) { Cancel(true); Emit("error", "answer_limit"); return; }
         answer_ += text; buffer_ += text;
@@ -129,6 +188,7 @@ void AgentRuntime::ModelResult(std::uint64_t turn, const std::string& phase, con
     } else if (phase == "done") {
         if (Normalize(answer_).empty()) { Cancel(true); Emit("error", "model_empty_answer"); return; }
         generating_ = false; done_ = true;
+        turn_timer_.cancel();
         Split(true);
         if (turn != turn_) return;
         sink_("model.done", {{"turn_id", turn_}, {"text", answer_}});
@@ -165,7 +225,7 @@ void AgentRuntime::PlaybackUnknown(const std::string& reason) {
     playback_timer_.cancel(); ++play_serial_;
     idle_ = submitted_ = began_ = false; fence_ = true;
     queue_.clear(); buffer_.clear();
-    model_.Cancel(); generating_ = done_ = false;
+    model_.Cancel(); turn_timer_.cancel(); generating_ = done_ = false;
     Emit("error", reason);
 }
 
@@ -194,7 +254,9 @@ void AgentRuntime::Pump() {
 }
 
 void AgentRuntime::OnConnection(const ConnectionEvent& event) {
-    if (stopped_ || event.channel != "control") return;
+    if (stopped_) return;
+    if (event.channel == "faces") { video_connected_ = event.ready; video_epoch_ = event.epoch; return; }
+    if (event.channel != "control") return;
     if (epoch_ != event.epoch || !event.ready) {
         connected_ = false; Cancel(false); idle_ = false; fence_ = true;
     }

@@ -20,11 +20,16 @@ class ConversationContext {
     /// Sample runtime facts once and assemble provider messages. Evidence is untrusted reference data.
     nlohmann::json Begin(std::uint64_t turn, const std::string& question,
                          const nlohmann::json& device, const std::vector<KnowledgeSnippet>& evidence = {});
+    /// Refresh facts for a live turn; return its original messages plus bounded tool exchanges.
+    nlohmann::json Continue(std::uint64_t turn, const nlohmann::json& device,
+                            const nlohmann::json& exchanges);
     /// Commit only a completed response; stale callbacks cannot commit a newer turn.
     void Finish(std::uint64_t turn, const std::string& answer, bool completed);
     /// Metadata for diagnostics; contains no prompt, dialogue, evidence or credentials.
     nlohmann::json Snapshot() const;
   private:
+    void Sample(const nlohmann::json& device);
+    nlohmann::json messages_;
     Config config_;
     Clock clock_;
     std::string policy_;

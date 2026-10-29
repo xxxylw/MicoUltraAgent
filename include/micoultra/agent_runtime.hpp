@@ -35,13 +35,17 @@ class AgentRuntime {
     void WaitForQuestion(const std::string& reason = "wake_detected");
     void StartModel(const std::string& question, bool greeting);
     bool Wake(const std::string& text) const;
+    nlohmann::json DeviceSnapshot() const;
+    void RequestStep(bool planning);
+    void RunTools(const nlohmann::json& calls);
+
 
     boost::asio::io_context& io_;
     Config config_;
     AiuiClient& board_;
     ModelClient& model_;
     Sink sink_;
-    boost::asio::steady_timer wake_timer_, playback_timer_;
+    boost::asio::steady_timer wake_timer_, playback_timer_, turn_timer_;
     std::uint64_t turn_ = 0, epoch_ = 0, play_serial_ = 0;
     bool connected_ = false, stopped_ = false, waiting_ = false, generating_ = false;
     bool idle_ = false, submitted_ = false, began_ = false, done_ = false;
@@ -49,6 +53,11 @@ class AgentRuntime {
     std::string buffer_, answer_, question_, phase_ = "idle";
     std::deque<std::string> queue_;
     ConversationContext context_;
+    nlohmann::json exchanges_ = nlohmann::json::array();
+    bool planning_ = false, video_connected_ = false;
+    std::uint64_t video_epoch_ = 0;
+    int tool_calls_ = 0, steps_ = 0;
+
 };
 
 }  // namespace flexiv::micoultra

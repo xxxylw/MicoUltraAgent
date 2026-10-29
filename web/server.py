@@ -100,6 +100,8 @@ class Bridge:
                     self.latest_vad = None
             elif name == 'faces.frame':
                 self.latest_faces = event
+            elif name in ('tool.started', 'tool.result', 'agent.step'):
+                self.history.append(event, len(encoded))
             elif name == 'context.snapshot':
                 self.latest_context = event
             elif name == 'agent.state':

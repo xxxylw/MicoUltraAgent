@@ -2,7 +2,7 @@
 
 MICOUltra 机器人头部的语音交互与动作调度项目。讯飞 AIUI 板负责拾音、唤醒、ASR 和 TTS；上位机负责 LLM 调用、本地知识检索、头部动作和 Flexiv RDK plan 执行。
 
-更新日期：2026-10-23。阶段一已完成；阶段二 C++ 通信、ASR 合并、TTS 和人脸数据接入已实现，离线测试通过，基础实机验收通过，具体结果见阶段二记录。目前已实现上位机 LLM 流式开发路径（2026-10-28），真实百炼未验证；屏幕渲染和舵机驱动仍未接入。2026-10-27 增加识别结果空闲 500ms 自动 Final（文字更新超时，非音频静默），实机效果待验证。
+更新日期：2026-10-29。阶段一、二已完成，基础实机通过；阶段三、四进行中。百炼 C++ 流式调用、唤醒招呼和可信上下文已验证；新增有界多步工具循环与三个只读状态工具，验证状态见阶段四记录。真实语音分句播报、打断自动恢复、RK 表情和舵机驱动仍待验收或接入。
 
 项目约定：**代码与代码注释使用英文，README 和 docs 使用中文。**
 
@@ -39,7 +39,7 @@ python3 web/server.py
 
 ## 阶段四对话开发
 
-C++ 已接入可配置的百炼 HTTPS/SSE 流式客户端、唤醒/取消和短句队列，真实模型与播放边界仍待验收。统一配置为 `config/local.json`（已忽略），从 `config/example.json` 复制并填写 Base URL、模型和密钥，将 `llm.enabled` 开启后运行 `python3 web/server.py`。`--check-config` 不打印密钥。详细交互、播放未知状态的人工确认和验证限制见 [web/README](web/README.md#阶段四语音对话开发中) 与[阶段四记录](docs/stage4-validation.md)。
+C++ 已接入可配置的百炼 HTTPS/SSE 流式客户端、唤醒/取消和短句队列，真实模型链路已验证，物理播放边界仍待验收。统一配置为 `config/local.json`（已忽略），从 `config/example.json` 复制并填写 Base URL、模型和密钥，将 `llm.enabled` 开启后运行 `python3 web/server.py`。`--check-config` 不打印密钥。详细交互、播放未知状态的人工确认和验证限制见 [web/README](web/README.md#阶段四语音对话开发中) 与[阶段四记录](docs/stage4-validation.md)。
 
 ## 文档入口
 

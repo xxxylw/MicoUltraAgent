@@ -32,7 +32,9 @@ struct Config {
     std::string context_time_zone = "Asia/Shanghai";
     int context_history_turns = 6;
     int context_history_bytes = 32768;
-    std::string system_prompt = "You are a helpful robot assistant. Reply briefly in the user's language. Do not output tools, JSON or Markdown.";
+    std::vector<std::string> enabled_tools = {"get_device_status", "get_playback_status", "get_current_time"};
+    int tool_max_calls = 3;
+    std::string system_prompt = "You are a helpful robot assistant. Reply briefly in the user's language. Keep spoken replies free of JSON and Markdown.";
 
 };
 

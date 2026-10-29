@@ -1,6 +1,7 @@
 #include "micoultra/model_client.hpp"
 
 #include <array>
+#include <set>
 #include <stdexcept>
 #include <boost/asio.hpp>
 #include <boost/asio/ssl.hpp>
@@ -27,9 +28,11 @@ struct ModelClient::Request : std::enable_shared_from_this<Request> {
     std::string host, port = "443", target, pending, data;
     bool stopped = false, finished = false, finish_seen = false;
     std::size_t total_text = 0, total_wire = 0;
+    nlohmann::json calls = nlohmann::json::array();
+    bool tools_enabled = false, tool_finish = false;
 
     Request(net::io_context& io, net::ssl::context& tls, const Config& config,
-            const nlohmann::json& messages, Handler callback)
+            const nlohmann::json& messages, Handler callback, const nlohmann::json& tools)
         : resolver(io), stream(io, tls), deadline(io), handler(std::move(callback)) {
         auto url = config.llm_base_url.substr(8);
         const auto slash = url.find('/');
@@ -47,8 +50,12 @@ struct ModelClient::Request : std::enable_shared_from_this<Request> {
         request.set(http::field::content_type, "application/json");
         request.set(http::field::accept, "text/event-stream");
         request.keep_alive(false);
-        request.body() = nlohmann::json{{"model", config.llm_model}, {"messages", messages},
-            {"stream", true}, {"stream_options", {{"include_usage", true}}}}.dump();
+        auto body = nlohmann::json{{"model", config.llm_model}, {"messages", messages},
+            {"stream", true}, {"stream_options", {{"include_usage", true}}}};
+        tools_enabled = !tools.empty();
+        if (tools_enabled) { body["tools"] = tools; body["tool_choice"] = "auto"; }
+        else body["tool_choice"] = "none";
+        request.body() = body.dump();
         request.prepare_payload();
         response.body_limit(2 * 1024 * 1024);
         response.header_limit(16384);
@@ -115,6 +122,14 @@ struct ModelClient::Request : std::enable_shared_from_this<Request> {
         if (data.back() == '\n') data.pop_back();
         if (data == "[DONE]") {
             if (!finish_seen) throw std::runtime_error("missing finish");
+            if (tool_finish != !calls.empty()) throw std::runtime_error("tool finish mismatch");
+            std::set<std::string> ids;
+            for (const auto& call : calls) {
+                const auto id = call.at("id").get<std::string>();
+                if (id.empty() || id.size() > 256 || !ids.insert(id).second ||
+                    call.at("function").at("name").get<std::string>().empty())
+                    throw std::runtime_error("invalid tool identity");
+            }
             finished = true;
             return;
         }
@@ -128,8 +143,26 @@ struct ModelClient::Request : std::enable_shared_from_this<Request> {
             throw std::runtime_error("unexpected choices");
         const auto& choice = choices[0];
         const auto& delta = choice.at("delta");
-        if (delta.contains("tool_calls") || delta.contains("function_call"))
-            throw std::runtime_error("tools are not enabled");
+        if (delta.contains("function_call")) throw std::runtime_error("legacy functions unsupported");
+        if (delta.contains("tool_calls")) {
+            if (!tools_enabled || finish_seen || !delta.at("tool_calls").is_array())
+                throw std::runtime_error("unexpected tools");
+            for (const auto& fragment : delta.at("tool_calls")) {
+                if (!fragment.at("index").is_number_integer()) throw std::runtime_error("invalid tool index");
+                const auto index = fragment.at("index").get<int>();
+                if (index < 0 || index >= 8) throw std::runtime_error("tool count limit");
+                while (calls.size() <= static_cast<std::size_t>(index))
+                    calls.push_back({{"id", ""}, {"type", "function"}, {"function", {{"name", ""}, {"arguments", ""}}}});
+                auto& call = calls.at(static_cast<std::size_t>(index));
+                if (fragment.contains("type") && fragment.at("type") != "function") throw std::runtime_error("invalid tool type");
+                if (fragment.contains("id")) call["id"] = call.at("id").get<std::string>() + fragment.at("id").get<std::string>();
+                if (fragment.contains("function")) for (const auto* key : {"name", "arguments"}) {
+                    const auto& function = fragment.at("function");
+                    if (function.contains(key)) call["function"][key] = call.at("function").at(key).get<std::string>() + function.at(key).get<std::string>();
+                }
+                if (call.dump().size() > 8192) throw std::runtime_error("tool argument limit");
+            }
+        }
         if (delta.contains("content") && !delta.at("content").is_null()) {
             const auto text = delta.at("content").get<std::string>();
             if (finish_seen && !text.empty()) throw std::runtime_error("text after finish");
@@ -138,7 +171,9 @@ struct ModelClient::Request : std::enable_shared_from_this<Request> {
             if (!text.empty()) handler("delta", text);
         }
         if (choice.contains("finish_reason") && !choice.at("finish_reason").is_null()) {
-            if (choice.at("finish_reason") != "stop") throw std::runtime_error("incomplete answer");
+            const auto reason = choice.at("finish_reason").get<std::string>();
+            if (finish_seen || (reason != "stop" && reason != "tool_calls")) throw std::runtime_error("incomplete answer");
+            tool_finish = reason == "tool_calls";
             finish_seen = true;
         }
     }
@@ -172,7 +207,7 @@ struct ModelClient::Request : std::enable_shared_from_this<Request> {
                 self->Feed(std::string_view(self->bytes.data(), self->bytes.size() - self->response.get().body().size));
             } catch (const std::exception&) { self->Fail("model_invalid_stream"); return; }
             if (self->stopped) return;
-            if (self->finished) { self->Close(); self->handler("done", ""); return; }
+            if (self->finished) { self->Close(); self->handler(self->tool_finish ? "tools" : "done", self->tool_finish ? self->calls.dump() : ""); return; }
             if (e && e != http::error::need_buffer) { self->Fail("model_stream_truncated"); return; }
             if (self->response.is_done()) { self->Fail("model_missing_done"); return; }
             self->Read();
@@ -187,9 +222,9 @@ ModelClient::ModelClient(net::io_context& io, const Config& config)
 }
 ModelClient::~ModelClient() { Cancel(); }
 void ModelClient::Cancel() { if (request_) request_->Close(); request_.reset(); }
-void ModelClient::Generate(const nlohmann::json& messages, Handler handler) {
+void ModelClient::Generate(const nlohmann::json& messages, Handler handler, const nlohmann::json& tools) {
     Cancel();
-    request_ = std::make_shared<Request>(io_, tls_, config_, messages, std::move(handler));
+    request_ = std::make_shared<Request>(io_, tls_, config_, messages, std::move(handler), tools);
     request_->Start();
 }
 

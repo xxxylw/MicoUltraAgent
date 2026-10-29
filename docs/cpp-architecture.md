@@ -1,6 +1,6 @@
 # C++ 架构设计
 
-更新日期：2026-10-23。正式实现采用 C++，保留 Boost.Asio；`flexiv_amr_sdk` 作为软件架构参考。
+更新日期：2026-10-29。正式实现采用 C++，保留 Boost.Asio；`flexiv_amr_sdk` 作为软件架构参考。
 
 ## 技术选型
 
@@ -29,8 +29,8 @@ C++20、CMake、Boost.Asio、nlohmann/json、zlib、spdlog，依赖版本由构�
 | Runtime | 应用入口的组合与生命周期：读取配置、创建模块、启动与关闭 | 已有 run() 组合逻辑，暂不要求 Runtime 类 |
 | IoContextRunner | 拥有一份 io_context 和专用 I/O 线程，管理工作守卫、join 与异常传递 | 已实现 |
 | AiuiClient | 连接讯飞板，收发 ASR/TTS 与人脸数据，向业务输出类型化事件 | 已实现，实机验收见阶段二记录 |
-| ModelClient | 模型 HTTP/SSE、流式文本，支持超时与取消 | 已实现 HTTPS/OpenAI 兼容流式文本；工具请求尚不支持 |
-| AgentRuntime | 统一交互流程：上下文、工具调度、动作确认、短句队列、目标选择和表情决策 | 已实现唤醒、轮次、历史、取消、短句队列与播放状态；工具/正式目标选择/RK 待实现 |
+| ModelClient | 模型 HTTP/SSE、流式文本，支持超时与取消 | 已实现 HTTPS/OpenAI 兼容流式文本与完整工具调用分片合并 |
+| AgentRuntime | 统一交互流程：上下文、工具调度、动作确认、短句队列、目标选择和表情决策 | 已实现唤醒、轮次、历史、取消、短句队列与播放状态；只读工具循环已实现；正式目标选择/RK 待实现 |
 | KnowledgeBase | 管理本地资料、索引与检索，返回片段和来源 | 待阶段五实现，保留独立模块 |
 | RobotExecutor | 头部及 Flexiv 实机访问，执行/停止/监控，并返回真实状态 | 待阶段六实现 |
 | DisplayClient | 向 RK 显示程序发送语义状态、处理重连快照和显示健康 | 待阶段四起实现 |
