@@ -2,7 +2,7 @@
 
 MICOUltra 机器人头部的语音交互与动作调度项目。讯飞 AIUI 板负责拾音、唤醒、ASR 和 TTS；上位机负责 LLM 调用、本地知识检索、头部动作和 Flexiv RDK plan 执行。
 
-更新日期：2026-10-29。阶段一、二已完成，基础实机通过；阶段三、四进行中；阶段六已开始 RDK/AMR 执行层，实机待验。百炼 C++ 流式调用、唤醒招呼和可信上下文已验证；已接入有界多步工具循环与六个只读状态工具、按需图片工具及结束对话工具，验证状态见阶段四记录。真实语音分句播报、打断自动接续已实现、待实机验收；RK 表情和舵机驱动仍待接入。
+更新日期：2026-10-30。阶段一、二已完成，基础实机通过；阶段三、四进行中；阶段六已开始 RDK/AMR 执行层，实机待验。百炼 C++ 流式调用、唤醒招呼和可信上下文已验证；已接入有界多步工具循环与六个只读状态工具、按需图片工具及结束对话工具，验证状态见阶段四记录。真实语音分句播报、打断自动接续已实现、待实机验收；RK 表情和舵机驱动仍待接入。
 
 项目约定：**代码与代码注释使用英文，README 和 docs 使用中文。**
 
@@ -13,18 +13,18 @@ MICOUltra 机器人头部的语音交互与动作调度项目。讯飞 AIUI 板�
 ```bash
 cd ~/workspace/MICOUltraAgent
 bash scripts/bootstrap-deps.sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
-cmake --build build --parallel 2
-ctest --test-dir build --output-on-failure
+cmake -S . -B build/default -DCMAKE_CXX_COMPILER=/usr/bin/g++-12 -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
+cmake --build build/default --parallel 2
+ctest --test-dir build/default --output-on-failure
 ```
 
 依赖脚本从 Ubuntu 软件源下载固定版本的包，提取到 `.deps/`，不需要 sudo，不修改系统安装。具体版本记录在开发实施指南中。
 
 ```bash
-./build/micoultra-agent --help
-./build/micoultra-agent --config config/example.json --check-config
-./build/micoultra-agent --config config/example.json --offline --run-for-ms 1000
-./build/micoultra-agent --config config/example.json
+./build/default/micoultra-agent --help
+./build/default/micoultra-agent --config config/example.json --check-config
+./build/default/micoultra-agent --config config/example.json --offline --run-for-ms 1000
+./build/default/micoultra-agent --config config/example.json
 ```
 
 最后一条持续运行，按 Ctrl+C 或发送 SIGTERM 退出。配置优先级为默认值、显式 JSON 文件、命令行覆盖。日志以 JSON Lines 输出到 stderr。host 当前接受 IPv4/IPv6 地址，不接受域名。不带 --offline 时默认连接板端，接收 ASR 与人脸数据；--images off 默认只交付人脸元数据，混合通道中的图像仍读取并 ACK 后丢弃。
@@ -37,7 +37,7 @@ ctest --test-dir build --output-on-failure
 python3 web/server.py
 ```
 
-打开 http://127.0.0.1:8765/，显示真实摄像头、人脸框和 ASR Partial/Final，可手动播报与停止。启动前关闭其他板端客户端。默认使用本次已构建的 build-gcc12/micoultra-agent；详见 [web/README](web/README.md)。基础画面、识别及出声已实机确认；阶段三其他能力仍在验证，见 [阶段三记录](docs/stage3-validation.md)。
+打开 http://127.0.0.1:8765/，显示真实摄像头、人脸框和 ASR Partial/Final，可手动播报与停止。启动前关闭其他板端客户端。默认使用本次已构建的 build/default/micoultra-agent；详见 [web/README](web/README.md)。基础画面、识别及出声已实机确认；阶段三其他能力仍在验证，见 [阶段三记录](docs/stage3-validation.md)。
 
 ## 阶段四对话开发
 
@@ -136,15 +136,21 @@ python scripts/aiui_probe.py --host 10.42.0.50 --seconds 30 --tts 'Hello. This i
 ```text
 MICOUltraAgent/
 ├── CMakeLists.txt
+├── README.md
 ├── AGENTS.md
-├── include/micoultra/
-├── src/
-├── apps/
-├── config/
-├── tests/
-├── scripts/
-└── docs/
+├── src/                    # C++ 实现与 main.cpp 入口
+├── include/micoultra/      # 公共头文件
+├── internal/               # 私有头文件：协议、Web IPC、事件日志
+├── tests/                  # 测试 CMake、C++/Python 测试及样本
+├── docs/                   # 设计、实施与验证记录
+├── scripts/                # 依赖引导与硬件探针
+├── config/                 # 示例与被忽略的本机配置
+├── web/                    # 网页资源与本地面板服务
+├── .deps/                  # 被忽略的下载依赖
+└── build/                  # 被忽略的普通、原生、SDK 构建与旧产物归档
 ```
+
+目录职责与迁移说明见 [文件组织](docs/directory-layout.md)。
 
 ## 待确认事项
 

@@ -1,8 +1,11 @@
 """Verify fixed disk retention and bounded asynchronous buffering."""
 from pathlib import Path
+import sys
 import tempfile
 import threading
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'web'))
 
 from rolling_log import RollingLog
 from server import BoundedRecords

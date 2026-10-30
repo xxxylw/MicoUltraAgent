@@ -1,4 +1,4 @@
-#include "channel.hpp"
+#include "aiui/channel.hpp"
 
 #include <algorithm>
 #include <exception>

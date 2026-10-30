@@ -341,7 +341,7 @@ def main():
     parser.add_argument('--host', help='Override board IP from config')
     parser.add_argument('--board-port', type=int)
     parser.add_argument('--video-port', type=int)
-    parser.add_argument('--executable', type=Path, default=REPO / 'build-gcc12/micoultra-agent')
+    parser.add_argument('--executable', type=Path, default=REPO / 'build/default/micoultra-agent')
     parser.add_argument('--offline', action='store_true')
     args = parser.parse_args()
     server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)

@@ -17,9 +17,23 @@ find_package(ZLIB 1.2.11 REQUIRED)
 find_package(Threads REQUIRED)
 find_package(OpenSSL 3.0 REQUIRED)
 
-add_library(micoultra_core src/robot_executor.cpp src/robot_adapters.cpp src/model_client.cpp src/tools.cpp src/conversation_context.cpp src/agent_runtime.cpp src/config.cpp src/io_context_runner.cpp src/runtime.cpp
-  src/aiui_client.cpp src/aiui_event_logger.cpp src/web/stdio_bridge.cpp src/aiui/channel.cpp src/aiui/protocol.cpp)
-target_include_directories(micoultra_core PUBLIC include PRIVATE src)
+add_library(micoultra_core
+  src/agent_runtime.cpp
+  src/aiui_client.cpp
+  src/aiui_event_logger.cpp
+  src/config.cpp
+  src/conversation_context.cpp
+  src/io_context_runner.cpp
+  src/model_client.cpp
+  src/robot_adapters.cpp
+  src/robot_executor.cpp
+  src/runtime.cpp
+  src/tools.cpp
+  src/aiui/channel.cpp
+  src/aiui/protocol.cpp
+  src/web/stdio_bridge.cpp
+)
+target_include_directories(micoultra_core PUBLIC include PRIVATE internal)
 target_link_libraries(micoultra_core PUBLIC Boost::headers nlohmann_json::nlohmann_json
   spdlog::spdlog_header_only fmt::fmt-header-only Threads::Threads PRIVATE ZLIB::ZLIB OpenSSL::SSL OpenSSL::Crypto)
 target_compile_options(micoultra_core PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
@@ -50,55 +64,11 @@ if(MICO_WITH_AMR)
   target_link_libraries(micoultra_core PRIVATE flexiv::flexiv_amr)
   target_compile_definitions(micoultra_core PRIVATE MICO_WITH_AMR)
 endif()
-add_executable(micoultra-agent apps/main.cpp)
+add_executable(micoultra-agent src/main.cpp)
 target_link_libraries(micoultra-agent PRIVATE micoultra_core)
 target_compile_options(micoultra-agent PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
 
 include(CTest)
 if(BUILD_TESTING)
-  add_executable(robot_executor_test tests/robot_executor_test.cpp)
-  target_link_libraries(robot_executor_test PRIVATE micoultra_core)
-  add_test(NAME robot_executor COMMAND robot_executor_test)
-  set_tests_properties(robot_executor PROPERTIES TIMEOUT 20)
-  add_executable(tools_test tests/tools_test.cpp)
-  target_link_libraries(tools_test PRIVATE micoultra_core)
-  add_test(NAME tools COMMAND tools_test)
-  add_executable(conversation_context_test tests/conversation_context_test.cpp)
-  target_link_libraries(conversation_context_test PRIVATE micoultra_core)
-  add_test(NAME conversation_context COMMAND conversation_context_test)
-  add_test(NAME context_utc COMMAND conversation_context_test UTC)
-  add_test(NAME context_dst COMMAND conversation_context_test America/New_York)
-  add_executable(aiui_callback_failure_test tests/aiui_callback_failure_test.cpp)
-  target_include_directories(aiui_callback_failure_test PRIVATE src)
-  target_link_libraries(aiui_callback_failure_test PRIVATE micoultra_core)
-  add_test(NAME aiui_callback_failure COMMAND aiui_callback_failure_test)
-  set_tests_properties(aiui_callback_failure PROPERTIES TIMEOUT 10 LABELS "loopback")
-  add_executable(aiui_event_dispatcher_test tests/aiui_event_dispatcher_test.cpp)
-  target_include_directories(aiui_event_dispatcher_test PRIVATE src)
-  target_link_libraries(aiui_event_dispatcher_test PRIVATE micoultra_core)
-  add_test(NAME aiui_event_dispatcher COMMAND aiui_event_dispatcher_test)
-  set_tests_properties(aiui_event_dispatcher PROPERTIES TIMEOUT 10)
-  add_executable(aiui_protocol_test tests/protocol_test.cpp)
-  target_include_directories(aiui_protocol_test PRIVATE src)
-  target_link_libraries(aiui_protocol_test PRIVATE micoultra_core ZLIB::ZLIB)
-  add_test(NAME aiui_protocol COMMAND aiui_protocol_test)
-  set_tests_properties(aiui_protocol PROPERTIES TIMEOUT 10)
-  add_executable(io_context_runner_test tests/io_context_runner_test.cpp)
-  target_link_libraries(io_context_runner_test PRIVATE micoultra_core)
-  add_test(NAME io_context_runner COMMAND io_context_runner_test)
-  set_tests_properties(io_context_runner PROPERTIES TIMEOUT 10)
-  find_package(Python3 COMPONENTS Interpreter REQUIRED)
-  add_test(NAME cli_contract COMMAND "${Python3_EXECUTABLE}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cli.py" "$<TARGET_FILE:micoultra-agent>")
-  set_tests_properties(cli_contract PROPERTIES TIMEOUT 20)
-  add_test(NAME web_storage COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/web/test_rolling_log.py")
-  set_tests_properties(web_storage PROPERTIES TIMEOUT 10)
-  add_test(NAME web_panel COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/web/test_server.py" "$<TARGET_FILE:micoultra-agent>")
-  set_tests_properties(web_panel PROPERTIES TIMEOUT 30 LABELS "loopback")
-  add_test(NAME agent_dialogue COMMAND "${Python3_EXECUTABLE}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_agent_dialogue.py" "$<TARGET_FILE:micoultra-agent>")
-  set_tests_properties(agent_dialogue PROPERTIES TIMEOUT 60 LABELS "loopback")
-  add_test(NAME aiui_integration COMMAND "${Python3_EXECUTABLE}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_aiui_integration.py" "$<TARGET_FILE:micoultra-agent>")
-  set_tests_properties(aiui_integration PROPERTIES TIMEOUT 40 LABELS "loopback")
+  add_subdirectory(tests)
 endif()

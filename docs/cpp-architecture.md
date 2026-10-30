@@ -1,6 +1,6 @@
 # C++ 架构设计
 
-更新日期：2026-10-29。正式实现采用 C++，保留 Boost.Asio；`flexiv_amr_sdk` 作为软件架构参考。
+更新日期：2026-10-30。正式实现采用 C++，保留 Boost.Asio；`flexiv_amr_sdk` 作为软件架构参考。
 
 ## 技术选型
 
@@ -26,7 +26,7 @@ C++20、CMake、Boost.Asio、nlohmann/json、zlib、spdlog，依赖版本由构�
 
 | 模块 | 职责 | 当前实现情况 |
 | --- | --- | --- |
-| Runtime（应用组装职责） | 接收已解析的 Options，创建与连接模块，管理启动、关闭和生命周期 | 已实现于 src/runtime.cpp 的 run(options)，由 apps/main.cpp 调用；没有 Runtime 类 |
+| Runtime（应用组装职责） | 接收已解析的 Options，创建与连接模块，管理启动、关闭和生命周期 | 已实现于 src/runtime.cpp 的 run(options)，由 src/main.cpp 调用；没有 Runtime 类 |
 | IoContextRunner | 拥有一份 io_context 和专用 I/O 线程，管理工作守卫、join 与异常传递 | 已实现 |
 | AiuiClient | 连接讯飞板，收发 ASR/TTS 与人脸数据，向业务输出类型化事件 | 已实现，实机验收见阶段二记录 |
 | ModelClient | 模型 HTTP/SSE、流式文本，支持超时与取消 | 已实现 HTTPS/OpenAI 兼容流式文本与完整工具调用分片合并 |
@@ -39,10 +39,10 @@ RK Android 端另有 ExpressionRenderer，首版通过自定义 View + Canvas �
 
 ### 当前入口与组装关系
 
-`runtime.cpp` 正在参与构建和运行：[CMakeLists.txt](../CMakeLists.txt) 将它编入 micoultra_core，[runtime.hpp](../include/micoultra/runtime.hpp) 声明自由函数 `flexiv::micoultra::run(const Options&)`，[main.cpp](../apps/main.cpp) 在正常启动时调用该函数。`Runtime` 是本文对应用组装职责的称呼，不是一个已定义的 C++ 类，也不同于业务类 `AgentRuntime`。
+`runtime.cpp` 正在参与构建和运行：[CMakeLists.txt](../CMakeLists.txt) 将它编入 micoultra_core，[runtime.hpp](../include/micoultra/runtime.hpp) 声明自由函数 `flexiv::micoultra::run(const Options&)`，[main.cpp](../src/main.cpp) 在正常启动时调用该函数。`Runtime` 是本文对应用组装职责的称呼，不是一个已定义的 C++ 类，也不同于业务类 `AgentRuntime`。
 
 ```text
-apps/main.cpp
+src/main.cpp
 ├── parse_options(args)：读取文件、合并命令行、校验配置
 ├── --help / --check-config：输出后直接退出
 └── run(options)                       src/runtime.cpp

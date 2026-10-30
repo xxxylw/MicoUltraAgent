@@ -10,10 +10,12 @@ import unittest
 import urllib.request
 import urllib.error
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'web'))
+
 from server import Bridge, Handler, ThreadingHTTPServer
 
 REPO = Path(__file__).resolve().parent.parent
-EXECUTABLE = str(Path(sys.argv.pop(1)).resolve()) if len(sys.argv) > 1 else str(REPO / 'build-gcc12/micoultra-agent')
+EXECUTABLE = str(Path(sys.argv.pop(1)).resolve()) if len(sys.argv) > 1 else str(REPO / 'build/default/micoultra-agent')
 saved_args = sys.argv[:]
 sys.argv = ['test', EXECUTABLE]
 spec = importlib.util.spec_from_file_location('board_tests', REPO / 'tests/test_aiui_integration.py')

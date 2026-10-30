@@ -1,0 +1,44 @@
+# 文件组织
+
+2026-10-30。项目命名空间和公共 include 前缀仍为 `flexiv::micoultra` 与 `micoultra/`。
+
+| 路径 | 内容 |
+| --- | --- |
+| CMakeLists.txt | 核心库、应用程序、依赖和 SDK 构建开关；通过 add_subdirectory(tests) 引入测试 |
+| src/ | C++ 实现，应用入口 src/main.cpp；子目录对应内部协议与 Web IPC 实现 |
+| include/micoultra/ | 公共模块头文件，由 micoultra_core 向调用方公开 |
+| internal/ | 私有头文件；只供核心实现和确有需要的测试使用，不公开传播 |
+| tests/ | tests/CMakeLists.txt、C++/Python 测试、fixtures 与手动浏览器回归；不依赖当前工作目录 |
+| scripts/ | 依赖引导脚本、硬件探针等辅助工具 |
+| config/ | 示例 JSON；本机私密配置继续被 Git 忽略 |
+| web/ | 页面、样式、JavaScript、本地 Python 服务与日志实现 |
+| docs/ | 架构、构建、开发阶段、实施及验收记录 |
+| .deps/ | 忽略的下载包、SDK 及本地依赖安装结果；不是纳入版本管理的第三方源码 |
+| build/default/ | 不链接机器人 SDK 的普通构建 |
+| build/native/ | 启用 RDK/AMR SDK 的原生构建 |
+| build/amr-sdk/ | AMR SDK 自身的构建中间产物 |
+| build/legacy/ | 迁移前的构建归档；CMake 缓存仍含旧绝对路径，不应直接用于继续构建 |
+
+第三方源码确需纳入版本管理时才建立 vendor/；有独立使用示例时才建立 examples/，不预先建立空目录。当前没有替项目选择开源协议，因此没有新增 LICENSE。
+
+## 本次迁移
+
+- apps/main.cpp → src/main.cpp。
+- src/aiui/channel.hpp、protocol.hpp → internal/aiui/。
+- src/web/stdio_bridge.hpp → internal/web/。
+- src/aiui_event_logger.hpp → internal/aiui_event_logger.hpp。
+- web 下的四个测试脚本移到 tests/；HTTP 联调测试改名为 test_web_server.py。
+- 根 CMake 的测试定义移到 tests/CMakeLists.txt，测试可执行文件位于对应构建目录的 tests/ 下；应用程序仍在构建目录根部。
+- Web 默认程序为 build/default/micoultra-agent；使用原生版时显式传 --executable build/native/micoultra-agent。
+
+新的构建目录重新配置，不移动或直接修改旧 CMakeCache.txt 来冒充可用构建。历史阶段记录中保留当时的目录和命令；当前操作以 [构建工作流](build-workflow.md) 为准。
+
+
+## 验证记录
+
+- build/default 全新配置和构建成功，CTest 14/14 通过（含 45 个对话用例）。
+- build/amr-sdk 全新构建与安装成功；build/native 全新构建成功，robot_executor、cli_contract、web_panel 三组关键回归通过，确认 SDK 运行库与子进程路径正常。
+- 两个迁移后的浏览器脚本均通过：聊天/任务/人脸与移动布局检查无 JS 异常；挂起一条图像请求后恢复，随后 15 秒帧号继续增长 103，Object URL 峰值 2。
+- Python/Bash 语法、git diff --check 与 Markdown 本地链接检查通过；活动源码和使用说明中未残留旧目录引用，历史验证记录除外。
+- Web 已使用 build/native/micoultra-agent 重启，语音与视觉 ready=true。机器人控制继续禁用，没有发起实机运动。
+- 迁移前的 build、build-gcc12、build-native、build-amr-sdk、build-tools-gcc11 产物已保留在 build/legacy 对应目录；没有复用这些目录中的缓存构建新程序。

@@ -42,17 +42,17 @@ with tarfile.open(root / 'rdk-2.1.tar.gz') as archive:
 with zipfile.ZipFile(root / 'packages/flexivrdk-2.1.0-cp310-cp310-manylinux_2_35_x86_64.whl') as archive:
     archive.extractall(root / 'rdk-wheel')
 PY
-cmake -S "$amr_source" -B "$project_root/build-amr-sdk" \
+cmake -S "$amr_source" -B "$project_root/build/amr-sdk" \
     -DCMAKE_CXX_COMPILER=/usr/bin/g++-12 -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_PREFIX_PATH="$project_root/.deps/usr;$sdk_root/sysroot/usr" \
     -DCMAKE_INSTALL_PREFIX="$sdk_root/amr-install" \
     -DAMR_BUILD_PYTHON=OFF -DAMR_BUILD_TESTS=OFF -DAMR_BUILD_EXAMPLES=OFF
-cmake --build "$project_root/build-amr-sdk" --parallel 2 --target install
-cmake -S "$project_root" -B "$project_root/build-native" \
+cmake --build "$project_root/build/amr-sdk" --parallel 2 --target install
+cmake -S "$project_root" -B "$project_root/build/native" \
     -DCMAKE_CXX_COMPILER=/usr/bin/g++-12 -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON \
     -DMICO_WITH_RDK=ON -DMICO_WITH_AMR=ON \
     -DMICO_RDK_ARCHIVE="$sdk_root/libflexiv_rdk.x86_64-linux-gnu.a" \
     -DMICO_RDK_INCLUDE_DIR="$sdk_root/flexiv_rdk-$rdk_commit/include" \
     -DMICO_RDK_RUNTIME_DIR="$sdk_root/rdk-wheel/flexivrdk.libs" \
     -DCMAKE_PREFIX_PATH="$project_root/.deps/usr;$sdk_root/amr-install;$sdk_root/sysroot/usr"
-echo 'SDK dependencies ready. Build with: cmake --build build-native --parallel 2'
+echo 'SDK dependencies ready. Build with: cmake --build build/native --parallel 2'

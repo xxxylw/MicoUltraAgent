@@ -54,8 +54,8 @@
 
 | 验证项 | 结果 |
 | --- | --- |
-| 普通 build-gcc12 构建 | 通过；本机出现过链接工具 Segmentation fault，按已有工作流固定 CPU 8 串行重试成功 |
-| 原生 build-native（RDK 2.1 + AMR 1.0）编译/链接 | 通过；不是仅用声明或模拟 SDK 编译 |
+| 普通 build/default 构建 | 通过；本机出现过链接工具 Segmentation fault，按已有工作流固定 CPU 8 串行重试成功 |
+| 原生 build/native（RDK 2.1 + AMR 1.0）编译/链接 | 通过；不是仅用声明或模拟 SDK 编译 |
 | 原生全套 CTest | 14/14 通过，含 45 个对话用例，最终总耗时 63.27 秒 |
 | RobotExecutor 行为测试 | 9 组场景通过：并发预约、静止无姿态约束、双向速度/busy 互锁、准备中停止、停止不释放仍运动设备、过期/连接换代/非法目标、未知执行与停止失败闭锁、空闲停止、外部冲突和下发前复核；同一场景可覆盖多个条件 |
 | 确认集成 | 未确认不启动、仅 Final 确认、单次消费、过期、同批目标不覆盖、模型 confirmed 参数拒绝、唤醒失效、取消以及播报中直接停止通过 |
@@ -102,9 +102,9 @@
 标准路径可自行安装官方 RDK 2.1 与 AMR SDK 1.0 CMake 包，然后启用：
 
 ```bash
-cmake -S . -B build-native -DMICO_WITH_RDK=ON -DMICO_WITH_AMR=ON \
+cmake -S . -B build/native -DMICO_WITH_RDK=ON -DMICO_WITH_AMR=ON \
   -DCMAKE_PREFIX_PATH=/path/to/sdk/install
-cmake --build build-native --parallel 2
+cmake --build build/native --parallel 2
 ```
 
 本机 Ubuntu 22.04 amd64 另提供无需系统安装的固定依赖路径：
@@ -112,14 +112,14 @@ cmake --build build-native --parallel 2
 ```bash
 bash scripts/bootstrap-deps.sh
 bash scripts/bootstrap-robot-sdk.sh
-cmake --build build-native --parallel 2
-ctest --test-dir build-native --output-on-failure
-python3 web/server.py --executable build-native/micoultra-agent
+cmake --build build/native --parallel 2
+ctest --test-dir build/native --output-on-failure
+python3 web/server.py --executable build/native/micoultra-agent
 ```
 
 `bootstrap-robot-sdk.sh` 使用固定官方 RDK 提交和 SHA256 校验的官方静态库；匹配的 native 共享依赖取自固定 flexivrdk 2.1.0 wheel，保留 wheel 中的依赖目录与许可证，不使用其 Python 模块运行机器人。Asio 1.18.1/Eigen 3.4.0 由 Jammy 包提取到项目目录。AMR SDK 来源为干净的 `../flexiv_amr_sdk`，固定提交 c261329901603a5f1e0150bf37ab4ba071ed89ed；可用 AMR_SDK_SOURCE 指向同一提交的其他 checkout。所有产物位于 `.deps/` 与 `build*/`，脚本不连接设备、不开机、不清故障、不启动动作。
 
-部署时必须保留与原生可执行文件匹配的共享依赖目录；本机 build-native 带有构建时运行库路径，不是独立可复制的发布包。现有 Web 仍可运行普通 build-gcc12，robot.mode 默认禁用，不能把默认程序当成已经加载原生 SDK 的版本。
+部署时必须保留与原生可执行文件匹配的共享依赖目录；本机 build/native 带有构建时运行库路径，不是独立可复制的发布包。现有 Web 仍可运行普通 build/default，robot.mode 默认禁用，不能把默认程序当成已经加载原生 SDK 的版本。
 
 官方依据：[RDK v2.1 源码](https://github.com/flexivrobotics/flexiv_rdk/tree/bfab04f4e385ca335ee3025bfefe70249b015578)。本实现参考 manager 的实际状态/控制逻辑，但未引入其 safe_pose 检查，也未复用其 Python 执行路径。
 

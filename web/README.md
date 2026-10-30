@@ -3,7 +3,7 @@
 在仓库根目录启动：
 
 ```bash
-cmake --build build-gcc12 --parallel 2
+cmake --build build/default --parallel 2
 python3 web/server.py
 ```
 
@@ -15,7 +15,7 @@ python3 web/server.py
 
 ```bash
 python3 web/server.py --host 10.42.0.50 --port 8765 \
-  --executable build-gcc12/micoultra-agent
+  --executable build/default/micoultra-agent
 ```
 
 `--board-port`、`--video-port` 分别配置板端控制和图像端口。`--offline` 用于无板端环境检查页面，不生成假数据。
@@ -57,7 +57,7 @@ Python 连续消费管道，内存只保留最新图像及按条数/字节双重
 ## 自动验证
 
 ```bash
-ctest --test-dir build-gcc12 --output-on-failure
+ctest --test-dir build/default --output-on-failure
 ```
 
 web_panel 使用本机模拟板端验证真实 C++ IPC、HTTP/SSE、图像字节、ASR、人脸、TTS/stop 单次命令、非法输入和断连。模拟图像只验证字节传输，不是摄像头验收。
@@ -68,7 +68,7 @@ web_panel 使用本机模拟板端验证真实 C++ IPC、HTTP/SSE、图像字节
 google-chrome --headless=new --no-sandbox --disable-gpu \
   --remote-debugging-port=9227 --user-data-dir=/tmp/micoultra-web-test about:blank
 # 另一个终端，使用已安装 websockets 的 Python：
-python3 web/test_browser.py --debug-port 9227
+python3 tests/test_browser.py --debug-port 9227
 ```
 
 此检查需要面板已连接真实摄像头。它验证真实 JPEG 显示、桌面/390px 布局、模拟 Partial/Final 去重与文本转义、模拟 SVG 人脸框坐标与过期清除、断连按钮禁用。TTS/stop 请求在浏览器内拦截，不向真实板子播报。截图默认输出到 `/tmp/micoultra-web-checks/`，不提交仓库。
@@ -82,7 +82,7 @@ JPEG 通过原生 img 显示，SVG 叠加人脸框，不逐帧重建 Canvas 或�
 可复现的挂起恢复回归（须与其他浏览器测试顺序执行，避免切换前台触发后台暂停）：
 
 ```bash
-python3 web/test_stream_recovery.py
+python3 tests/test_stream_recovery.py
 ```
 
 该测试在隔离 Chrome 中挂起一次 JPEG 请求，验证图像自动恢复，再持续检查 Object URL 最多 2 个、DOM 记录有界和帧进度。它不代表已完成数小时真实浏览器稳定性验收。
@@ -99,7 +99,7 @@ C++ ModelClient 使用 HTTPS、证书和主机名校验，通过 OpenAI 兼容�
 
 流式文字和最终回答显示在 LLM 区域；页面刷新可恢复当前模型文字与对话状态。已支持工具查询循环；结构化代码/JSON 正文停止播报；队列最多 32 句、单句最多 4000 UTF-8 字节、回答最多 32KiB，历史最多 6 轮且序列化不超过 32KiB。请求总时限默认 60 秒，播放器起播等待 10 秒、完成等待 120 秒；超时不自动重发。思考过程 `reasoning_content` 不播报。
 
-离线端到端验证：`ctest --test-dir build-gcc12 -R agent_dialogue --output-on-failure`。测试使用临时本机 TLS/SSE 模型和模拟板端，不访问百炼、不触发真实播报。
+离线端到端验证：`ctest --test-dir build/default -R agent_dialogue --output-on-failure`。测试使用临时本机 TLS/SSE 模型和模拟板端，不访问百炼、不触发真实播报。
 
 ## 完整对话展示
 

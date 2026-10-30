@@ -2,7 +2,7 @@
 
 本文是后续代码生成的实施顺序和进度记录。[C++ 架构设计](cpp-architecture.md)规定模块与并发约束，README 记录使用方式与硬件结果。
 
-更新日期：2026-10-29。
+更新日期：2026-10-30。
 
 ## 当前起点
 
@@ -296,3 +296,11 @@ ConversationContext 已实现稳定 prompt、每请求日期/星期/时区与设
 ### 2026-10-30：RDK / AMR 首版
 
 先写 [执行层实施与验收](robot-executor-implementation.md)，再实现 RobotExecutor、原生/模拟 Adapter、六个工具与单次确认。RDK 只执行程序，AMR 只导航站点；两侧互斥，不引入机械臂姿态检查。默认 robot.mode=disabled，未配置实机目标时不建立控制连接。构建与测试结果见该文档，阶段六转为进行中，不宣称头部或实机验收完成。
+
+
+### 2026-10-30：文件组织整理
+
+应用入口移至 src/main.cpp，私有头文件移至 internal/，所有测试脚本归入 tests/，测试 CMake 从根目录拆出。构建统一为 build/default、build/native 和 build/amr-sdk，旧产物归档到 build/legacy。业务行为、SDK 版本与本机配置不变；详细职责见 [文件组织](directory-layout.md)，当前命令见 [构建工作流](build-workflow.md)。历史记录中的旧路径保留作证据。
+
+
+本次目录整理验证：普通版全套 CTest 14/14 通过，原生版 robot_executor/cli_contract/web_panel 3/3 通过；两个迁移后的浏览器回归均通过。Web 已以新原生路径启动，语音/视频就绪。源码业务行为和阶段验收状态沿用原记录，实机运动仍待现场验证。
