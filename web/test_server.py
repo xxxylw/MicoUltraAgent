@@ -132,6 +132,18 @@ class WebTests(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError):
             self.request('/api/command', {'action': 'speak', 'text': 'Must not replay'})
 
+    def test_robot_task_is_retained_in_snapshot_and_history(self):
+        """Robot results survive browser reconnect without replaying motion."""
+        task = {'event': 'robot.task', 'task_id': 'synthetic-robot', 'state': 'running', 'mode': 'simulated', 'target': 'demo'}
+        self.bridge.publish(task)
+        self.bridge.publish({'event': 'robot.confirmation', 'state': 'pending_confirmation', 'target': 'demo'})
+        with self.request('/api/state') as response:
+            state = json.load(response)
+        self.assertEqual(state['robot']['task_id'], 'synthetic-robot')
+        self.assertEqual(state['robot']['state'], 'running')
+        self.assertTrue(any(e['event'] == 'robot.confirmation' for e in state['history']))
+        self.assertFalse(self.board.commands)
+
 
 if __name__ == '__main__':
     unittest.main()

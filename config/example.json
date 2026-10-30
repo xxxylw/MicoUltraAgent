@@ -51,7 +51,13 @@
       "get_agent_status",
       "get_connection_statistics",
       "get_camera_image",
-      "end_conversation"
+      "end_conversation",
+      "get_robot_status",
+      "list_robot_plans",
+      "list_navigation_stations",
+      "execute_robot_plan",
+      "navigate_to_station",
+      "stop_robot_task"
     ],
     "max_calls_per_turn": 3,
     "max_rounds_per_turn": 2
@@ -60,5 +66,17 @@
     "enabled": true,
     "max_frame_age_ms": 1500,
     "max_image_bytes": 524288
+  },
+  "robot": {
+    "mode": "disabled",
+    "rdk_sn": "",
+    "amr_host": "",
+    "amr_map": "",
+    "plans": [],
+    "stations": [],
+    "poll_ms": 200,
+    "stale_ms": 2000,
+    "task_timeout_ms": 300000,
+    "confirmation_ms": 30000
   }
 }

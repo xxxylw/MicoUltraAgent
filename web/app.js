@@ -75,6 +75,7 @@ function handle(e){
     if(e.faces)handle(e.faces);
     if(e.agent)handle(e.agent);
     if(e.vision)handle(e.vision);
+    if(e.robot)handle(e.robot);
     if(e.model&&(!e.agent||e.model.turn_id===e.agent.turn_id)){
       const completed=['answer_completed','greeting_completed','conversation_ended'].includes(e.agent?.reason);
       state.modelTurn=completed?null:e.model.turn_id;state.modelText=e.model.text;
@@ -104,7 +105,7 @@ function handle(e){
     showAgent(e);return;
   }
   if(e.event==='agent.input'){
-    const badges={wake:'唤醒 · 已请求回复',interrupt:'打断旧回答 · 已请求回复',question:'已提交问题',ignored_busy:'未处理 · 正在回答',ignored_asleep:'未唤醒 · 仅记录'};
+    const badges={wake:'唤醒 · 已请求回复',interrupt:'打断旧回答 · 已请求回复',question:'已提交问题',ignored_busy:'未处理 · 正在回答',ignored_asleep:'未唤醒 · 仅记录',robot_confirm:'已确认动作',robot_cancel:'已取消待确认动作',robot_stop:'已请求停止机器人'};
     const item=message(e.text,'你',badges[e.kind]||'已识别',`${e.epoch}/${e.session_id}/${e.stream_id}`,false,e,true);
     item.classList.toggle('ignored',e.kind.startsWith('ignored'));
     if(e.kind==='ignored_asleep')$('dialogue-help').textContent=`尚未识别到完整唤醒短语，请先说“你好 ${state.agentName}”，再另说问题。`;
@@ -116,6 +117,11 @@ function handle(e){
     const reasons={disabled:'开关关闭',greeting:'唤醒招呼不附图',no_fresh_frame:'没有可用的新鲜画面',stale_frame:'画面已过期',awaiting_tool:'图片工具尚未调用',tool_requested:'模型已请求图片'};
     $('vision-status').textContent=image.attached?`图片工具已提供快照 · ${image.width}×${image.height} · 提问时帧龄 ${image.age_ms_at_question}ms`:`本次未附图 · ${reasons[image.reason]||image.reason||'暂无画面'}`;
     return;
+  }
+  if(e.event==='robot.task'||e.event==='robot.confirmation'){
+    const labels={accepted:'已受理',preparing:'启动准备',accepted_by_device:'设备已接受',running:'执行中',succeeded:'已完成',failed:'失败',stopping:'正在停止',cancelled:'已取消',unknown:'结果未知',pending_confirmation:'等待确认'};
+    const result=e.result||e;
+    timeline(e,`${(result.mode||e.mode)==='simulated'?'模拟机器人任务':'机器人任务'} · ${result.target||result.task_id||''} · ${labels[result.state]||result.state||result.error||'状态更新'}${result.reason?' · '+result.reason:''}`);return;
   }
   if(e.event==='agent.notice'){
     message(e.text,state.agentName,'正在查询',`notice/${e.turn_id}`,false,e);return;

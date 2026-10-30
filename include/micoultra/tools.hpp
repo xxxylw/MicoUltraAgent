@@ -22,6 +22,7 @@ struct ToolSpec {
     std::function<nlohmann::json(const nlohmann::json&, const nlohmann::json&)> read;
     bool returns_image = false;
     bool ends_conversation = false;
+    std::string robot_action;
 };
 /// Definitions and execution share one registry; add future tools here.
 const std::vector<ToolSpec>& Tools();

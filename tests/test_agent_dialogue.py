@@ -108,12 +108,15 @@ class ModelHandler(http.server.BaseHTTPRequestHandler):
                     time.sleep(.45)
                 if mode == 'tools_stall' or (mode == 'tools_vision' and prior == 0):
                     self.server.release.wait(3)
-                if mode in ('tools_one', 'tools_end', 'tools_end_invalid') and prior >= 1:
-                    event({'content': '再见。需要时叫我。' if mode == 'tools_end' else '查询完成。'})
+                if mode in ('tools_one', 'tools_end', 'tools_end_invalid', 'tools_robot_plan', 'tools_robot_navigation', 'tools_robot_invalid', 'tools_robot_batch') and prior >= 1:
+                    event({'content': '再见。需要时叫我。' if mode == 'tools_end' else '请说确认执行。' if mode.startswith('tools_robot') else '查询完成。'})
                     event({}, 'stop')
                 else:
                     event({'content': '查询前说明不应播报。'})
                     specs = [('get_device_status' if prior == 0 else 'get_current_time', '{}')]
+                    if mode.startswith('tools_robot'):
+                        specs = [('navigate_to_station' if mode == 'tools_robot_navigation' else 'execute_robot_plan', '{"target":"demo","confirmed":true}' if mode == 'tools_robot_invalid' else '{"target":"demo"}')]
+                        if mode == 'tools_robot_batch': specs.append(('navigate_to_station', '{"target":"demo"}'))
                     if mode in ('tools_end', 'tools_end_invalid'):
                         specs = [('end_conversation', '{"extra":1}' if mode == 'tools_end_invalid' else '{}')]
                     if mode in ('tools_camera', 'tools_vision', 'tools_camera_repeat', 'tools_camera_invalid'):
@@ -138,6 +141,8 @@ class ModelHandler(http.server.BaseHTTPRequestHandler):
                 return
 
             texts = ['你好。'] if greeting else ['第一句。', '第二句。']
+            if mode.startswith('tools_robot'):
+                texts = ['已收到主机结果。']
             if mode == 'tools_end':
                 texts = ['再见。', '需要时叫我。']
             if mode == 'tts_spacing':
@@ -262,6 +267,10 @@ class DialogueTests(unittest.TestCase):
         self.config['tools'] = {'enabled': ['get_device_status', 'get_playback_status', 'get_current_time',
                                            'get_face_observation', 'get_agent_status', 'get_connection_statistics', 'get_camera_image', 'end_conversation'],
                                 'max_calls_per_turn': budget}
+        if mode.startswith('tools_robot'):
+            self.config['robot'] = {'mode': 'simulated', 'plans': ['demo'], 'stations': ['demo'], 'poll_ms': 20, 'stale_ms': 500, 'confirmation_ms': 1000}
+            self.config['agent']['wake_timeout_ms'] = 4000
+            self.config['tools']['enabled'] += ['get_robot_status', 'list_robot_plans', 'list_navigation_stations', 'execute_robot_plan', 'navigate_to_station', 'stop_robot_task']
         self.config['llm']['timeout_ms'] = timeout_ms
         path = self.root / 'tools-config.json'
         path.write_text(json.dumps(self.config))
@@ -824,6 +833,102 @@ class DialogueTests(unittest.TestCase):
         self.wait(lambda: self.bridge.latest_agent['reason'] == 'greeting_completed')
         self.assertEqual(self.bridge.latest_agent['phase'], 'listening')
         self.assertNotIn('需要时叫我。', self.starts())
+
+    def finish_robot_prompt(self):
+        """Complete one fixture sentence only after its BEGIN arrived."""
+        self.wait(lambda: self.bridge.latest_model and self.bridge.latest_model['done'])
+        self.wait(lambda: self.bridge.latest_agent['playback'] == 'playing')
+        self.board.player(5)
+        self.wait(lambda: self.bridge.latest_agent['phase'] == 'listening')
+
+    def test_robot_motion_requires_final_confirmation_and_consumes_it_once(self):
+        """Tool calls propose motion; only a later explicit user Final submits it."""
+        self.enable_tools('tools_robot_plan')
+        self.wait(lambda: len(self.tool_results()) == 1)
+        result = self.tool_results()[0]['result']
+        self.assertEqual(result['data']['state'], 'pending_confirmation')
+        self.assertFalse(any(e['event'] == 'robot.task' for e in self.bridge.snapshot()['history']))
+        self.finish_robot_prompt()
+        self.board.say('确认执行', final=False)
+        time.sleep(.05)
+        self.assertFalse(any(e['event'] == 'robot.task' for e in self.bridge.snapshot()['history']))
+        self.board.say('确认执行')
+        self.wait(lambda: any(e['event'] == 'robot.task' and e['state'] == 'accepted' for e in self.bridge.snapshot()['history']))
+        self.board.say('确认执行')
+        time.sleep(.1)
+        tasks = [e for e in self.bridge.snapshot()['history'] if e['event'] == 'robot.task' and e['state'] == 'accepted']
+        self.assertEqual(len(tasks), 1)
+        self.assertEqual(tasks[0]['target'], 'demo')
+        self.assertEqual(self.http.requests[-1][2].get('tools', []), [])
+
+    def test_robot_expired_confirmation_never_starts_navigation(self):
+        """Confirmation expiry does not turn into an automatic navigation retry."""
+        self.enable_tools('tools_robot_navigation')
+        self.wait(lambda: len(self.tool_results()) == 1)
+        self.finish_robot_prompt()
+        time.sleep(1.05)
+        self.board.say('确认执行')
+        self.wait(lambda: any(e['event'] == 'robot.confirmation' and e.get('result', {}).get('error') == 'confirmation_expired' for e in self.bridge.snapshot()['history']))
+        self.assertFalse(any(e['event'] == 'robot.task' for e in self.bridge.snapshot()['history']))
+
+    def test_robot_same_batch_does_not_overwrite_pending_target(self):
+        """Two motion calls cannot replace the target the user is being asked to confirm."""
+        self.enable_tools('tools_robot_batch')
+        self.wait(lambda: len(self.tool_results()) == 2)
+        results = self.tool_results()
+        self.assertEqual(results[0]['result']['data']['kind'], 'plan')
+        self.assertEqual(results[1]['result']['error'], 'confirmation_already_pending')
+        self.finish_robot_prompt()
+        self.board.say('确认执行')
+        self.wait(lambda: any(e['event'] == 'robot.task' and e['state'] == 'accepted' for e in self.bridge.snapshot()['history']))
+        tasks = [e for e in self.bridge.snapshot()['history'] if e['event'] == 'robot.task' and e['state'] == 'accepted']
+        self.assertEqual([e['kind'] for e in tasks], ['plan'])
+
+    def test_robot_model_cannot_supply_confirmation_parameter(self):
+        """A model-supplied confirmed flag is invalid, not user confirmation."""
+        self.enable_tools('tools_robot_invalid')
+        self.wait(lambda: len(self.tool_results()) == 1)
+        self.assertEqual(self.tool_results()[0]['result']['error'], 'invalid_arguments')
+        self.assertFalse(any(e['event'] in ('robot.task', 'robot.confirmation') for e in self.bridge.snapshot()['history']))
+
+    def test_robot_stop_final_is_handled_while_speaking(self):
+        """Mechanical stop bypasses busy dialogue and the new reply can still speak."""
+        self.enable_tools('tools_robot_plan')
+        self.wait(lambda: len(self.tool_results()) == 1)
+        self.finish_robot_prompt()
+        self.board.say('确认执行')
+        self.wait(lambda: len(self.starts()) == 2)
+        self.wait(lambda: self.bridge.latest_agent['playback'] == 'playing')
+        self.board.say('停止机器人')
+        self.wait(lambda: any(e['event'] == 'agent.input' and e['kind'] == 'robot_stop' for e in self.bridge.snapshot()['history']))
+        self.wait(lambda: len(self.starts()) == 3)
+        self.assertFalse(self.bridge.latest_agent['requires_idle_confirmation'])
+        self.wait(lambda: any(e['event'] == 'robot.task' and e['state'] == 'cancelled' for e in self.bridge.snapshot()['history']))
+
+    def test_robot_wake_invalidates_unconfirmed_motion(self):
+        """A new wake cannot carry an old unconsumed confirmation into its session."""
+        self.enable_tools('tools_robot_plan')
+        self.wait(lambda: len(self.tool_results()) == 1)
+        self.finish_robot_prompt()
+        self.http.mode = 'normal'
+        self.board.say('你好米可')
+        self.wait(lambda: len(self.starts()) == 2)
+        self.wait(lambda: self.bridge.latest_agent['playback'] == 'playing')
+        self.board.player(5)
+        self.wait(lambda: self.bridge.latest_agent['reason'] == 'greeting_completed')
+        turn = self.bridge.latest_agent['turn_id']
+        self.board.say('确认执行')
+        self.wait(lambda: self.bridge.latest_model and self.bridge.latest_model['done'] and self.bridge.latest_model['turn_id'] > turn)
+        self.assertFalse(any(e['event'] == 'robot.task' for e in self.bridge.snapshot()['history']))
+
+    def test_robot_pending_motion_can_be_cancelled_without_dispatch(self):
+        """User cancellation consumes the pending request without SDK execution."""
+        self.enable_tools('tools_robot_navigation')
+        self.wait(lambda: len(self.tool_results()) == 1)
+        self.finish_robot_prompt()
+        self.board.say('取消')
+        self.wait(lambda: any(e['event'] == 'robot.confirmation' and e.get('result', {}).get('state') == 'confirmation_cancelled' for e in self.bridge.snapshot()['history']))
+        self.assertFalse(any(e['event'] == 'robot.task' for e in self.bridge.snapshot()['history']))
 
     def test_provider_errors_do_not_leak_key_or_play_queued_tail(self):
         """Report an HTTP failure without logging response bodies or authentication."""

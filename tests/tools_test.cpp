@@ -37,4 +37,9 @@ int main() {
     Check(farewell["data"]["after"] == "farewell_playback_completed");
     Check(ExecuteTool(exit_tool, "end_conversation", "{\"extra\":1}", facts)["error"] == "invalid_arguments");
     Check(ExecuteTool({}, "end_conversation", "{}", facts)["error"] == "unknown_or_disabled_tool");
+    auto motion = ExecuteTool({"execute_robot_plan"}, "execute_robot_plan", "{\"target\":\"demo\"}", facts);
+    Check(motion["ok"] == true && motion["data"]["target"] == "demo");
+    Check(ExecuteTool({"execute_robot_plan"}, "execute_robot_plan", "{\"target\":\"demo\",\"confirmed\":true}", facts)["error"] == "invalid_arguments");
+    Check(ExecuteTool({"navigate_to_station"}, "navigate_to_station", "{\"target\":\"\"}", facts)["error"] == "invalid_arguments");
+
 }

@@ -51,8 +51,22 @@ void read_config(const std::string& path, Config& config) {
         throw std::invalid_argument("invalid JSON config");
     }
     // Reject unknown keys before reading each config section.
-    require_keys(data, {"board", "video", "timeouts", "logging", "asr", "agent", "llm", "context", "tools", "vision"}, "config");
+    require_keys(data, {"board", "video", "timeouts", "logging", "asr", "agent", "llm", "context", "tools", "vision", "robot"}, "config");
     try {
+        if (data.contains("robot")) {
+            const auto& value = data.at("robot");
+            require_keys(value, {"mode", "rdk_sn", "amr_host", "amr_map", "plans", "stations", "poll_ms", "stale_ms", "task_timeout_ms", "confirmation_ms"}, "robot");
+            if (value.contains("mode")) config.robot_mode = value.at("mode").get<std::string>();
+            if (value.contains("rdk_sn")) config.robot_sn = value.at("rdk_sn").get<std::string>();
+            if (value.contains("amr_host")) config.amr_host = value.at("amr_host").get<std::string>();
+            if (value.contains("amr_map")) config.amr_map = value.at("amr_map").get<std::string>();
+            if (value.contains("plans")) config.robot_plans = value.at("plans").get<std::vector<std::string>>();
+            if (value.contains("stations")) config.amr_stations = value.at("stations").get<std::vector<std::string>>();
+            if (value.contains("poll_ms")) config.robot_poll_ms = integer(value.at("poll_ms").dump(), "robot.poll_ms", 20, 2000);
+            if (value.contains("stale_ms")) config.robot_stale_ms = integer(value.at("stale_ms").dump(), "robot.stale_ms", 100, 10000);
+            if (value.contains("task_timeout_ms")) config.robot_timeout_ms = integer(value.at("task_timeout_ms").dump(), "robot.task_timeout_ms", 1000, 3600000);
+            if (value.contains("confirmation_ms")) config.confirmation_ms = integer(value.at("confirmation_ms").dump(), "robot.confirmation_ms", 1000, 120000);
+        }
         if (data.contains("board")) {
             const auto& board = data.at("board");
             require_keys(board, {"host", "port"}, "board");
@@ -143,6 +157,23 @@ void read_config(const std::string& path, Config& config) {
 }
 
 void validate(const Config& config) {
+    if (config.robot_mode != "disabled" && config.robot_mode != "simulated" && config.robot_mode != "native")
+        throw std::invalid_argument("robot.mode must be disabled, simulated or native");
+    if (config.robot_stale_ms <= config.robot_poll_ms) throw std::invalid_argument("robot.stale_ms must exceed poll_ms");
+    for (const auto* list : {&config.robot_plans, &config.amr_stations}) {
+        std::set<std::string> unique;
+        if (list->size() > 32) throw std::invalid_argument("too many robot targets");
+        for (const auto& name : *list)
+            if (name.empty() || name.size() > 128 || !unique.insert(name).second)
+                throw std::invalid_argument("robot targets must be unique nonempty names of at most 128 bytes");
+    }
+    if (config.robot_mode == "native") {
+        if (config.robot_sn.empty() || config.amr_host.empty() || config.amr_map.empty())
+            throw std::invalid_argument("native robot requires rdk_sn, amr_host and amr_map");
+#if !defined(MICO_WITH_RDK) || !defined(MICO_WITH_AMR)
+        throw std::invalid_argument("native robot requires RDK and AMR SDK build options");
+#endif
+    }
     if (config.context_time_zone.empty() || config.context_time_zone.front() == '/' ||
         config.context_time_zone.find("..") != std::string::npos ||
         config.context_time_zone.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/_+-") != std::string::npos ||
@@ -251,6 +282,10 @@ nlohmann::json describe(const Config& config) {
             {"logging", {{"level", config.log_level}}},
             {"vision", {{"enabled", config.vision_enabled}, {"max_frame_age_ms", config.vision_max_frame_age_ms},
                 {"max_image_bytes", config.vision_max_image_bytes}}},
+            {"robot", {{"mode", config.robot_mode}, {"rdk_sn", config.robot_sn}, {"amr_host", config.amr_host},
+                {"amr_map", config.amr_map}, {"plans", config.robot_plans}, {"stations", config.amr_stations},
+                {"poll_ms", config.robot_poll_ms}, {"stale_ms", config.robot_stale_ms},
+                {"task_timeout_ms", config.robot_timeout_ms}, {"confirmation_ms", config.confirmation_ms}}},
             {"tools", {{"enabled", config.enabled_tools}, {"max_calls_per_turn", config.tool_max_calls}, {"max_rounds_per_turn", config.tool_max_rounds}}},
             {"context", {{"time_zone", config.context_time_zone}, {"history_turns", config.context_history_turns}, {"history_bytes", config.context_history_bytes}}},
             {"asr", {{"text_idle_ms", config.asr_text_idle_ms}}},

@@ -98,7 +98,7 @@ class CliTests(unittest.TestCase):
                          '{"tools":{"max_rounds_per_turn":3}}', '{"context":{"time_zone":"../UTC"}}', '{"context":{"time_zone":"Missing/Zone"}}',
                          '{"context":{"history_turns":33}}', '{"context":{"history_bytes":0}}', 'not-json', '[]', '{"board":{"port":70000}}',
                          '{"board":{"port":1.5}}', '{"board":{"port":true}}',
-                         '{"logging":{"level":3}}', '{"video":{"enabled":1}}', '{"api_key":"private-secret"}']:
+                         '{"robot":{"mode":"missing"}}', '{"robot":{"poll_ms":500,"stale_ms":100}}', '{"robot":{"plans":["demo","demo"]}}', '{"robot":{"stations":[""]}}', '{"robot":{"mode":"native"}}', '{"logging":{"level":3}}', '{"video":{"enabled":1}}', '{"api_key":"private-secret"}']:
                 path.write_text(data)
                 result = self.invoke('--config', str(path), '--check-config')
                 self.assertEqual(result.returncode, 2, data)

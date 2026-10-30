@@ -32,7 +32,7 @@ C++20、CMake、Boost.Asio、nlohmann/json、zlib、spdlog，依赖版本由构�
 | ModelClient | 模型 HTTP/SSE、流式文本，支持超时与取消 | 已实现 HTTPS/OpenAI 兼容流式文本与完整工具调用分片合并 |
 | AgentRuntime | 统一交互流程：上下文、工具调度、动作确认、短句队列、目标选择和表情决策 | 已实现唤醒、轮次、历史、取消、短句队列与播放状态；只读工具循环已实现；正式目标选择/RK 待实现 |
 | KnowledgeBase | 管理本地资料、索引与检索，返回片段和来源 | 待阶段五实现，保留独立模块 |
-| RobotExecutor | 头部及 Flexiv 实机访问，执行/停止/监控，并返回真实状态 | 待阶段六实现 |
+| RobotExecutor | RDK 程序与 AMR 站点导航的互斥执行、停止、监控与真实状态 | 已实现模拟路径及原生 Adapter；头部动作仍待后续 |
 | DisplayClient | 向 RK 显示程序发送语义状态、处理重连快照和显示健康 | 待阶段四起实现 |
 
 RK Android 端另有 ExpressionRenderer，首版通过自定义 View + Canvas 参数化绘制用户提供的双眼微笑脸，在本地完成眨眼和基本顺滑过渡。后续参考 bloub 的动画思路，不新增上位机模块，也不直接引入网页工程；细节见[表情方案](expression-presentation.md)。它与上位机分开部署，但不决定任务是否执行或完成。
@@ -61,7 +61,7 @@ apps/main.cpp
 
 `web/server.py` 启动 `micoultra-agent --web-stdio` 子进程，因此 Web 与直接运行 CLI 使用同一条 `main → run(options)` 路径，没有另一套 C++ Runtime。`--offline` 仍调用 run，保留线程、信号和退出管理，但不创建 AiuiClient、ModelClient 或 AgentRuntime；`--help` 与 `--check-config` 才会跳过 run。
 
-KnowledgeBase、RobotExecutor、DisplayClient 和 RK ExpressionRenderer 是后续模块，目前没有在 runtime.cpp 中实例化。动作确认、正式交互目标选择和表情决策是 AgentRuntime 的后续职责，不能将规划中的依赖关系视为已实现。
+RobotExecutor 现由 runtime.cpp 按 robot.mode 创建并注入 AgentRuntime；KnowledgeBase、DisplayClient 和 RK ExpressionRenderer 仍为后续模块。动作确认、正式交互目标选择和表情决策是 AgentRuntime 的后续职责，不能将规划中的依赖关系视为已实现。
 
 ### 模块之间如何调用
 
@@ -263,3 +263,12 @@ AgentRuntime::Pump 在回答已生成、短句队列为空且最后一次播放�
 ### 2026-10-29：移除 Web 摄像头权限开关
 
 移除 AgentRuntime::SetVision、可变运行时权限和 set_vision Web 命令。vision.enabled 启动配置默认 true；结合视频通道及 tools.enabled 决定图片工具是否可用。Web 只显示 vision.snapshot 状态。首请求纯文本、工具调用后才附图及单题快照边界保持不变。CLI 图片交付仍由 --images/video.receive_images 控制，允许纯语音启动。
+
+
+### 2026-10-30：RDK / AMR 互斥执行
+
+按用户最新范围，RobotExecutor 首版只执行 RDK 已有程序和 AMR 站点导航；不要求导航前机械臂回零，不检查机械臂姿态。两侧运动任务共享唯一许可，准备/执行/停止期间持有；实际速度、任务 busy、连接代次与采样年龄均参与复核。
+
+RobotExecutor 由运行入口创建并注入 AgentRuntime，内部 MotionAdapter 为 SDK 与模拟设备的替换接口；SDK 对象由独立工作线程独占。AgentRuntime 负责目标确认、有效期和会话约束；工具注册表的 robot_action 元数据只描述动作类别，不能直接跳过确认启动设备。查询与工具结果始终标记 simulated/native，不把模拟执行解释为实机动作。
+
+详细步骤、构建、验收及 SDK 限制见 [执行层实施与验收](robot-executor-implementation.md)。

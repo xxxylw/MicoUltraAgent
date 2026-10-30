@@ -40,6 +40,7 @@ int run(const Options& options) {
     bool stopping = false, command_attempted = false;
     std::unique_ptr<AiuiClient> client;
     std::unique_ptr<ModelClient> model;
+    std::unique_ptr<RobotExecutor> robot;
     std::unique_ptr<AgentRuntime> agent;
     double max_loop_lag_ms = 0;
     AiuiEventDispatcher dispatcher;
@@ -80,9 +81,17 @@ int run(const Options& options) {
     auto event_handler = [&](const AiuiEvent& event) { dispatcher.Dispatch(event); };
     if (!options.offline) client = std::make_unique<AiuiClient>(io, config, event_handler);
     if (client) {
+        if (config.robot_mode != "disabled") {
+            robot = std::make_unique<RobotExecutor>(io, config, [&](nlohmann::json task) {
+                if (stopping) return;
+                if (agent) agent->OnRobotTask(task);
+                dispatcher.Dispatch(Diagnostic{"robot.task", std::move(task)});
+            });
+            robot->Start();
+        }
         model = std::make_unique<ModelClient>(io, config);
         agent = std::make_unique<AgentRuntime>(io, config, *client, *model,
-            [&](const char* name, nlohmann::json fields) { dispatcher.Dispatch(Diagnostic{name, std::move(fields)}); });
+            [&](const char* name, nlohmann::json fields) { dispatcher.Dispatch(Diagnostic{name, std::move(fields)}); }, robot.get());
         dispatcher.Subscribe<AsrResult>([&](const AsrResult& e) {
             const auto image = e.final ? agent->QuestionImage() : nullptr;
             boost::asio::post(io, [&, e, image] { if (!stopping) agent->OnAsr(e, image); });
@@ -108,6 +117,7 @@ int run(const Options& options) {
         stopping = true;
         log("runtime.stopping", {{"reason", reason}, {"signal", signal}});
         if (agent) agent->Stop();
+        if (robot) robot->Shutdown();
         if (web_bridge) web_bridge->Stop();
         signals.cancel();
         timer.cancel();

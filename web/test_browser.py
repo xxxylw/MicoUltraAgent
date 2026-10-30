@@ -126,6 +126,11 @@ async def main():
     return {text:node.querySelector('.bubble').textContent,badge:node.querySelector('.badge').textContent,hint:$('dialogue-help').textContent};
   })()""")
   assert ended['text']=='再见，需要时叫我。' and ended['badge']=='播报完成' and '对话已结束' in ended['hint'],ended
+  robot=await js("""(()=>{
+    handle({event:'robot.task',task_id:'synthetic-robot',target:'demo',state:'unknown',mode:'simulated',reason:'interlock_lost'});
+    return $('timeline').firstChild.textContent;
+  })()""")
+  assert '结果未知' in robot and 'demo' in robot and 'interlock_lost' in robot,robot
   await js("handle({event:'web.disconnected'})")
   disconnected=await js("document.getElementById('speak').disabled&&document.getElementById('stop').disabled&&document.getElementById('camera-empty').hidden===false")
   assert disconnected

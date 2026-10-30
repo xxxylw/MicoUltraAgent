@@ -5,6 +5,8 @@
 #include <cctype>
 #include <stdexcept>
 #include <openssl/evp.h>
+#include <boost/uuid/random_generator.hpp>
+#include <boost/uuid/uuid_io.hpp>
 
 namespace flexiv::micoultra {
 namespace {
@@ -51,8 +53,8 @@ std::string Normalize(std::string text) {
 }
 
 AgentRuntime::AgentRuntime(boost::asio::io_context& io, const Config& config, AiuiClient& board,
-                           ModelClient& model, Sink sink)
-    : io_(io), config_(config), board_(board), model_(model), sink_(std::move(sink)),
+                           ModelClient& model, Sink sink, RobotExecutor* robot)
+    : io_(io), config_(config), board_(board), model_(model), sink_(std::move(sink)), robot_(robot),
       wake_timer_(io), playback_timer_(io), turn_timer_(io), context_(config) {}
 
 bool AgentRuntime::Wake(const std::string& text) const {
@@ -86,6 +88,7 @@ void AgentRuntime::Cancel(bool stop_audio) {
     ++turn_;
     waiting_ = generating_ = done_ = greeting_ = false;
     end_after_playback_ = false;
+    pending_motion_.reset(); pending_robot_notice_ = nullptr;
     wake_timer_.cancel(); playback_timer_.cancel(); turn_timer_.cancel(); ++play_serial_;
     model_.Cancel(); queue_.clear(); buffer_.clear(); answer_.clear(); question_.clear();
     exchanges_.clear(); draft_.clear(); question_frame_.reset();
@@ -97,6 +100,12 @@ void AgentRuntime::Cancel(bool stop_audio) {
         }
     }
     submitted_ = began_ = false; replace_next_ = false;
+}
+
+void AgentRuntime::CancelForReply() {
+    const bool replace = submitted_ || replace_next_;
+    Cancel(true);
+    if (replace && connected_) { replace_next_ = true; fence_ = false; }
 }
 
 void AgentRuntime::WaitForQuestion(const std::string& reason) {
@@ -120,25 +129,47 @@ void AgentRuntime::OnAsr(const AsrResult& event, std::shared_ptr<const ImageFram
     if (Wake(event.text)) {
         const bool interrupted = generating_ || done_ || submitted_ || !queue_.empty();
         // A new start replaces board audio; no stop-completed event is required.
-        const bool replace = submitted_ || replace_next_;
-        Cancel(true);
-        if (replace && connected_) {
-            replace_next_ = true;
-            fence_ = false;
-        }
+        CancelForReply();
         input(interrupted ? "interrupt" : "wake");
         StartModel("你好，" + config_.agent_name + "。", true);
         return;
     }
+    const auto normalized = Normalize(event.text);
+    if (robot_ && (normalized == "停止机器人" || normalized == "停止任务")) {
+        input("robot_stop");
+        pending_motion_.reset();
+        const auto result = robot_->RequestStop();
+        CancelForReply();
+        last_motion_result_ = result;
+        StartModel(event.text, false, {}, true);
+        return;
+    }
     if (!waiting_) { input(generating_ || done_ || submitted_ ? "ignored_busy" : "ignored_asleep"); return; }
+    if (robot_ && pending_motion_ && (normalized == "确认" || normalized == "确认执行" || normalized == "是的" || normalized == "执行" || normalized == "取消")) {
+        input(normalized == "取消" ? "robot_cancel" : "robot_confirm");
+        const auto pending = *pending_motion_;
+        pending_motion_.reset();
+        if (normalized == "取消") last_motion_result_ = {{"ok", true}, {"state", "confirmation_cancelled"}};
+        else if (pending.control_epoch != epoch_ || std::chrono::steady_clock::now() >= pending.expires)
+            last_motion_result_ = {{"ok", false}, {"error", "confirmation_expired"}};
+        else {
+            last_motion_result_ = robot_->Submit(pending.request);
+            if (last_motion_result_.value("ok", false)) watched_task_ = pending.request.task_id;
+        }
+        sink_("robot.confirmation", {{"result", last_motion_result_}});
+        StartModel(event.text, false, {}, true);
+        return;
+    }
+    pending_motion_.reset();
     input("question");
     StartModel(event.text, false, std::move(image));
 }
 
-void AgentRuntime::StartModel(const std::string& question, bool greeting, std::shared_ptr<const ImageFrame> image) {
+void AgentRuntime::StartModel(const std::string& question, bool greeting, std::shared_ptr<const ImageFrame> image, bool robot_reply) {
     ++turn_;
     waiting_ = false; wake_timer_.cancel();
-    greeting_ = greeting;
+    greeting_ = greeting; robot_reply_ = robot_reply;
+    if (!robot_reply) last_motion_result_ = nullptr;
     end_after_playback_ = false;
     question_ = question; answer_.clear(); buffer_.clear();
     generating_ = true; done_ = false;
@@ -171,7 +202,7 @@ void AgentRuntime::StartModel(const std::string& question, bool greeting, std::s
         }
         sink_("vision.snapshot", {{"turn_id", turn}, {"enabled", config_.vision_enabled}, {"image", question_image_}});
         (void)context_.Begin(turn, question_, DeviceSnapshot());
-        RequestStep(!greeting && !AvailableTools().empty());
+        RequestStep(!greeting && !robot_reply_ && !AvailableTools().empty());
     } catch (const std::exception&) { ModelResult(turn, "error", "model_start_failed"); }
 }
 
@@ -179,11 +210,18 @@ nlohmann::json AgentRuntime::DeviceSnapshot() const {
     return {{"control_connected", connected_}, {"control_epoch", epoch_},
         {"video_connected", video_connected_}, {"video_epoch", video_epoch_},
         {"playback", idle_ ? "idle" : submitted_ ? (began_ ? "playing" : "pending") : "unknown"},
-        {"requires_idle_confirmation", fence_}, {"question_image", question_image_}};
+        {"requires_idle_confirmation", fence_}, {"question_image", question_image_},
+        {"robot", robot_ ? robot_->Snapshot() : nlohmann::json(nullptr)}, {"last_motion_result", last_motion_result_}};
 }
 
 std::vector<std::string> AgentRuntime::AvailableTools() const {
     auto enabled = config_.enabled_tools;
+    if (!robot_) {
+        const auto& specs = Tools();
+        enabled.erase(std::remove_if(enabled.begin(), enabled.end(), [&](const auto& name) {
+            return std::any_of(specs.begin(), specs.end(), [&](const auto& t) { return t.name == name && !t.robot_action.empty(); });
+        }), enabled.end());
+    }
     if (!question_vision_enabled_) enabled.erase(std::remove(enabled.begin(), enabled.end(), "get_camera_image"), enabled.end());
     return enabled;
 }
@@ -200,7 +238,7 @@ void AgentRuntime::RequestStep(bool planning) {
         sink_("agent.step", {{"turn_id", turn}, {"step", steps_}, {"planning", planning}, {"tool_rounds", tool_rounds_}});
         model_.Generate(messages, [this, turn](const std::string& phase, const std::string& text) {
             if (!stopped_ && turn == turn_) ModelResult(turn, phase, text);
-        }, greeting_ ? nlohmann::json::array() : ToolSchemas(AvailableTools()), planning);
+        }, (greeting_ || robot_reply_) ? nlohmann::json::array() : ToolSchemas(AvailableTools()), planning);
     } catch (const std::exception&) { ModelResult(turn, "error", "model_start_failed"); }
 }
 
@@ -210,7 +248,11 @@ void AgentRuntime::RunTools(const nlohmann::json& calls) {
     }
     ++tool_rounds_;
     const bool has_query = std::any_of(calls.begin(), calls.end(), [](const auto& call) {
-        return call.at("function").at("name") != "end_conversation";
+        const auto name = call.at("function").at("name").template get<std::string>();
+        const auto& specs = Tools();
+        const auto spec = std::find_if(specs.begin(), specs.end(), [&](const auto& t) { return t.name == name; });
+        return spec == specs.end() || (!spec->ends_conversation &&
+            (spec->robot_action.empty() || spec->robot_action == "status" || spec->robot_action == "plans" || spec->robot_action == "stations"));
     });
     if (!tool_notice_ && has_query) {
         tool_notice_ = true;
@@ -234,6 +276,7 @@ void AgentRuntime::RunTools(const nlohmann::json& calls) {
             video_connected_, video_epoch_, now);
         facts["connection_statistics"] = board_.Statistics();
         facts["camera_image"] = question_image_;
+        facts["robot"] = robot_ ? robot_->Snapshot() : nlohmann::json(nullptr);
         facts["agent"] = {{"phase", phase_}, {"model_generating", generating_},
             {"waiting_for_question", waiting_}, {"queued_sentences", queue_.size()},
             {"speech_submitted", submitted_}, {"turn_id", turn_}, {"model_step", steps_},
@@ -252,8 +295,39 @@ void AgentRuntime::RunTools(const nlohmann::json& calls) {
         nlohmann::json content;
         const auto& tools = Tools();
         const auto spec = std::find_if(tools.begin(), tools.end(), [&](const auto& tool) { return tool.name == name; });
-        if (result.value("ok", false) && spec != tools.end() && spec->ends_conversation)
-            end_after_playback_ = true;
+        if (result.value("ok", false) && spec != tools.end() && !spec->robot_action.empty()) {
+            const auto& action = spec->robot_action;
+            if (!robot_) result = {{"ok", false}, {"error", "robot_unavailable"}};
+            else if (action == "stop") { pending_motion_.reset(); result = robot_->RequestStop(); }
+            else if (action == "status") {
+                auto status = robot_->Snapshot(); status.erase("plans"); status.erase("stations");
+                result["data"] = status;
+            }
+            else if (action == "plans" || action == "stations") {
+                const auto snapshot = robot_->Snapshot();
+                result["data"] = {{"mode", snapshot.at("mode")}, {"targets", snapshot.at(action)}};
+            } else {
+                const auto snapshot = robot_->Snapshot();
+                const auto target = result.at("data").at("target").get<std::string>();
+                const auto& targets = snapshot.at(action == "plan" ? "plans" : "stations");
+                if (snapshot.at("motion_reserved").get<bool>()) result = {{"ok", false}, {"error", "motion_busy"}};
+                else if (std::find(targets.begin(), targets.end(), target) == targets.end())
+                    result = {{"ok", false}, {"error", "target_not_allowed"}};
+                else if (pending_motion_) result = {{"ok", false}, {"error", "confirmation_already_pending"}};
+                else {
+                    MotionRequest request{"mico-" + boost::uuids::to_string(boost::uuids::random_generator()()), target,
+                        action == "plan" ? MotionKind::Plan : MotionKind::Navigation,
+                        snapshot.at("rdk").at("epoch").get<std::uint64_t>(), snapshot.at("amr").at("epoch").get<std::uint64_t>()};
+                    pending_motion_ = PendingMotion{request, epoch_, std::chrono::steady_clock::now() + std::chrono::milliseconds(config_.confirmation_ms)};
+                    result["data"] = {{"state", "pending_confirmation"}, {"task_id", request.task_id}, {"target", target},
+                        {"kind", action}, {"mode", config_.robot_mode}, {"expires_in_ms", config_.confirmation_ms}, {"confirmation_phrase", "确认执行"}};
+                    sink_("robot.confirmation", result.at("data"));
+                }
+            }
+        }
+        if (result.value("ok", false) && spec != tools.end() && spec->ends_conversation) {
+            end_after_playback_ = true; pending_motion_.reset(); watched_task_.clear(); pending_robot_notice_ = nullptr;
+        }
         if (result.value("ok", false) && spec != tools.end() && spec->returns_image && question_frame_) {
             if (!question_image_.value("attached", false)) {
                 const auto& bytes = question_frame_->bytes;
@@ -392,6 +466,9 @@ void AgentRuntime::Pump() {
             end_after_playback_ = false;
             waiting_ = false; wake_timer_.cancel();
             Emit("idle", "conversation_ended");
+        } else if (!pending_robot_notice_.is_null()) {
+            last_motion_result_ = pending_robot_notice_; pending_robot_notice_ = nullptr;
+            StartModel("请简短说明刚才任务的真实结果。", false, {}, true);
         } else WaitForQuestion(was_greeting ? "greeting_completed" : "answer_completed");
     }
 }
@@ -458,6 +535,18 @@ void AgentRuntime::OnPlayback(const PlaybackEvent& event) {
     } else if (event.status == 2 || event.status == 3 || event.status == 4) {
         if (!began_) PlaybackUnknown("playback_order_unknown");
     } else PlaybackUnknown("playback_order_unknown");
+}
+
+void AgentRuntime::OnRobotTask(const nlohmann::json& task) {
+    if (stopped_ || watched_task_.empty() || task.value("task_id", "") != watched_task_) return;
+    const auto status = task.value("state", "");
+    if (status != "succeeded" && status != "failed" && status != "cancelled" && status != "unknown") return;
+    watched_task_.clear();
+    if (generating_ || submitted_ || done_) pending_robot_notice_ = task;
+    else if (waiting_) {
+        last_motion_result_ = task;
+        StartModel("请简短说明刚才任务的真实结果。", false, {}, true);
+    }
 }
 
 void AgentRuntime::OnTts(const TtsEvent& event) {

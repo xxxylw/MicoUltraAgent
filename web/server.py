@@ -60,6 +60,7 @@ class Bridge:
         self.latest_vision = None
         self.latest_agent = None
         self.latest_model = None
+        self.latest_robot = None
         self.latest_vad = None
         self.frame = None
         self.sequence = 0
@@ -103,6 +104,9 @@ class Bridge:
                 self.latest_faces = event
             elif name in ('tool.started', 'tool.result', 'agent.step', 'agent.notice', 'model.repair'):
                 self.history.append(event, len(encoded))
+            elif name in ('robot.task', 'robot.confirmation'):
+                if name == 'robot.task': self.latest_robot = event
+                self.history.append(event, len(encoded))
             elif name == 'vision.snapshot':
                 self.latest_vision = event
             elif name == 'context.snapshot':
@@ -140,7 +144,7 @@ class Bridge:
                     'connections': self.connections.copy(), 'faces': self.latest_faces,
                     'partial': self.latest_asr, 'history': list(self.history),
                     'context': self.latest_context, 'agent': self.latest_agent, 'model': self.latest_model,
-                    'vision': self.latest_vision,
+                    'vision': self.latest_vision, 'robot': self.latest_robot,
                     'vad': self.latest_vad, 'server_now_ms': int(time.monotonic() * 1000),
                     'storage': {'runtime_log': self.log.stats(), 'event_log': self.event_log.stats(),
                                 'event_limit': self.events.maxlen, 'history_limit': self.history.maxlen,

@@ -7,6 +7,7 @@
 #include "micoultra/aiui_client.hpp"
 #include "micoultra/model_client.hpp"
 #include "micoultra/conversation_context.hpp"
+#include "micoultra/robot_executor.hpp"
 
 namespace flexiv::micoultra {
 
@@ -15,12 +16,14 @@ class AgentRuntime {
   public:
     using Sink = std::function<void(const char*, nlohmann::json)>;
     AgentRuntime(boost::asio::io_context& io, const Config& config, AiuiClient& board,
-                 ModelClient& model, Sink sink);
+                 ModelClient& model, Sink sink, RobotExecutor* robot = nullptr);
     /// Accept copied events after dispatcher delivery, not inside a nested dispatch.
     void OnAsr(const AsrResult& event, std::shared_ptr<const ImageFrame> image = {});
     void OnConnection(const ConnectionEvent& event);
     void OnPlayback(const PlaybackEvent& event);
     void OnTts(const TtsEvent& event);
+    /// Observe executor results independently of cancelled dialogue turns.
+    void OnRobotTask(const nlohmann::json& task);
     /// Keep only the latest metadata from the current video connection.
     void OnFaces(const FaceFrame& event);
     /// Copy at most one bounded JPEG on the I/O thread; emits no events during dispatcher delivery.
@@ -33,13 +36,14 @@ class AgentRuntime {
     void Stop();
   private:
     void Cancel(bool stop_audio);
+    void CancelForReply();
     void Emit(const std::string& phase, const std::string& reason = "");
     void ModelResult(std::uint64_t turn, const std::string& phase, const std::string& text);
     void Split(bool final);
     void Pump();
     void PlaybackUnknown(const std::string& reason);
     void WaitForQuestion(const std::string& reason = "wake_detected");
-    void StartModel(const std::string& question, bool greeting, std::shared_ptr<const ImageFrame> image = {});
+    void StartModel(const std::string& question, bool greeting, std::shared_ptr<const ImageFrame> image = {}, bool robot_reply = false);
     bool Wake(const std::string& text) const;
     nlohmann::json DeviceSnapshot() const;
     void RequestStep(bool planning);
@@ -52,6 +56,17 @@ class AgentRuntime {
     AiuiClient& board_;
     ModelClient& model_;
     Sink sink_;
+    RobotExecutor* robot_ = nullptr;
+    struct PendingMotion {
+        MotionRequest request;
+        std::uint64_t control_epoch;
+        std::chrono::steady_clock::time_point expires;
+    };
+    std::optional<PendingMotion> pending_motion_;
+    bool robot_reply_ = false;
+    nlohmann::json last_motion_result_ = nullptr;
+    std::string watched_task_;
+    nlohmann::json pending_robot_notice_ = nullptr;
     boost::asio::steady_timer wake_timer_, playback_timer_, turn_timer_;
     std::uint64_t turn_ = 0, epoch_ = 0, play_serial_ = 0;
     bool connected_ = false, stopped_ = false, waiting_ = false, generating_ = false;

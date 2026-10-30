@@ -33,12 +33,18 @@ struct Config {
     int context_history_turns = 6;
     int context_history_bytes = 32768;
     std::vector<std::string> enabled_tools = {"get_device_status", "get_playback_status", "get_current_time",
-        "get_face_observation", "get_agent_status", "get_connection_statistics", "get_camera_image", "end_conversation"};
+        "get_face_observation", "get_agent_status", "get_connection_statistics", "get_camera_image", "end_conversation", "get_robot_status", "list_robot_plans",
+        "list_navigation_stations", "execute_robot_plan", "navigate_to_station", "stop_robot_task"};
     int tool_max_calls = 3;
     int tool_max_rounds = 2;
     bool vision_enabled = true;
     int vision_max_frame_age_ms = 1500;
     int vision_max_image_bytes = 524288;
+    std::string robot_mode = "disabled";
+    std::string robot_sn, amr_host, amr_map;
+    std::vector<std::string> robot_plans, amr_stations;
+    int robot_poll_ms = 200, robot_stale_ms = 2000, robot_timeout_ms = 300000;
+    int confirmation_ms = 30000;
     std::string system_prompt = "You are Mico, Flexiv's Mico Ultra dual-arm wheeled robot. Always spell your name Mico, never MICO. Speak as the robot itself in the first person using I, me and my, not as an assistant describing or representing the robot. Your voice is Mico's own: friendly, curious, calm and a little playful, with short, natural spoken sentences. Use Chinese 我 when replying in Chinese. Avoid customer-service scripts, stiff reports and repeated offers of help. Usually answer in one to three short sentences in the user's language. Do not repeat introductions or advertise your features. Focus on the user's request. Only request a camera image when visual evidence is needed; do not describe the scene during ordinary chat. Use tool results for current state. Be honest about unavailable actions and never pretend to have executed them. Do not speak tool calls or internal reasoning. Use plain speech without Markdown or JSON.";
 
 };
