@@ -90,3 +90,10 @@ Flexiv 接口由主任务另行核查，参考 [RDK 2.1 Robot 文档](https://ww
 [官方评估板软件包说明](https://aiui-doc.xf-yun.com/project-1/doc-33/)明确完整包 bin 目录包含 AIUIService、UARTService 等服务和安装脚本，sample 包含部分服务示例源码；因此不能断言 AIUIService 无网络下载渠道。应在 AIUI 控制台资源下载中核查完整评估板/套件软件包及版本，当前已下载的 Maven AAR 不包含这些 APK，仍未取得并验证适用于当前 RK3588S 多模态板且含 SDK 6.8+ 的完整服务包。
 
 云端接入依据：[本套件使用手册](https://aiui-doc.xf-yun.com/project-1/doc-817/)提供回读配置、修改登录信息、推送并重启流程；[应用发布说明](https://aiui-doc.xf-yun.com/project-1/doc-4/)区分 main_box 测试环境与 main 已发布环境。用于聆小糖的新应用还必须与板端极速链路相匹配；用户自行创建云端应用不等于旧 SDK 自动升级。本次未写入板端配置或替换应用。
+
+
+### 2026-10-30：用户下载的 Linux SDK 包兼容性核查
+
+实际文件 /home/qiruihuang/Downloads/Linux_aiui6.8.0003.0011_abb0f3b1.zip（16,174,106 字节），SHA256=c7d81784c87b39820dacfd34b03f35fc342afbcdf5f790dc8da218801906082d。ZIP 完整性通过，共 69 项；README 明确为 Linux SDK，libs/x64/libaiui.so 的 ELF machine=62（x86-64），libs/x86/libaiui.so 的 machine=3（i386）；不含 ARM 库或 APK。文件未解压到 vendor 或推送板端，未执行示例程序。
+
+ADB 回读当前板端为 LubanCat-4，Android 12、API 32、arm64-v8a。这一 Linux x86/x64 SDK 与板端 Android ARM64 不兼容，不能用于替换当前 AIUIService 内的库或作为服务升级包。它可以作为 Ubuntu 上位机接入讯飞的开发材料，但属于另一条集成路线，不能据此宣称板端升级完成。继续板端方案需要适配 RK3588S 多模态套件、包含 SDK 6.8+ 的 Android AIUIService APK 及配套服务版本说明；普通 Android AAR 同样不是可直接安装的服务包。
