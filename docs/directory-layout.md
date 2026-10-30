@@ -13,13 +13,13 @@
 | config/ | 示例 JSON；本机私密配置继续被 Git 忽略 |
 | web/ | 页面、样式、JavaScript、本地 Python 服务与日志实现 |
 | docs/ | 架构、构建、开发阶段、实施及验收记录 |
-| .deps/ | 忽略的下载包、SDK 及本地依赖安装结果；不是纳入版本管理的第三方源码 |
+| vendor/ | 纳入版本管理的固定第三方头文件、SDK 二进制、运行依赖、版本、许可证和校验清单 |
+| .deps/ | 旧下载缓存，构建不再使用，不需要分发 |
 | build/default/ | 不链接机器人 SDK 的普通构建 |
 | build/native/ | 启用 RDK/AMR SDK 的原生构建 |
-| build/amr-sdk/ | AMR SDK 自身的构建中间产物 |
-| build/legacy/ | 迁移前的构建归档；CMake 缓存仍含旧绝对路径，不应直接用于继续构建 |
+| build/legacy/ | 迁移前的构建归档，包括旧 AMR SDK 中间产物；CMake 缓存含旧绝对路径，不应继续构建 |
 
-第三方源码确需纳入版本管理时才建立 vendor/；有独立使用示例时才建立 examples/，不预先建立空目录。当前没有替项目选择开源协议，因此没有新增 LICENSE。
+vendor/ 同时容纳头文件库和预编译 SDK 包；RDK/AMR 不携带实现源码。有独立使用示例时才建立 examples/，不预先建立空目录。当前没有替项目选择开源协议，因此没有新增 LICENSE。
 
 ## 本次迁移
 

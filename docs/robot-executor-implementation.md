@@ -93,21 +93,13 @@
 
 任务及确认事件在 Web 时间线显示。已启动任务不随模型取消而失去跟踪；终态到达时，如果当前对话仍活跃则由模型播报真实结果，否则只保留任务事件，避免自行重新唤醒。
 
-原生依赖与语义限制：RDK 使用固定 v2.1 提交 bfab04f4e385ca335ee3025bfefe70249b015578；AMR SDK 使用工作区源码，版本和验证记录见下文。RDK 程序正常结束判断结合本次启动已完成、busy 退出、无故障、程序名一致和实际静止，不代表程序内部业务结果成功。AMR 完成需导航到对应目标、实际静止，并观察本轮运行状态或匹配 task_id 的完成记录，不能把上一轮同站点的完成结果当成当前完成。
+原生依赖与语义限制：RDK 使用固定 v2.1 提交 bfab04f4e385ca335ee3025bfefe70249b015578；AMR SDK 以固定提交构建的二进制包分发，来源记录在 vendor/manifest.json。RDK 程序正常结束判断结合本次启动已完成、busy 退出、无故障、程序名一致和实际静止，不代表程序内部业务结果成功。AMR 完成需导航到对应目标、实际静止，并观察本轮运行状态或匹配 task_id 的完成记录，不能把上一轮同站点的完成结果当成当前完成。
 
 执行层只有一条 SDK 工作线程，所有 SDK 对象由它独占。每次只做一次准备/状态步骤，不等待整段任务完成；停止优先处理，但无法抢占已经阻塞的 SDK 函数。AMR 单次收发超时为 500ms、连接超时为 1000ms；一轮包含多个查询，整体停止延迟必须实测。RDK 构造与阻塞调用没有本实现可设置的硬超时，调用卡住时仍可能延迟停止与析构，实体急停保持独立。运行快照过期会拒绝新任务。
 
 ## 原生构建
 
-标准路径可自行安装官方 RDK 2.1 与 AMR SDK 1.0 CMake 包，然后启用：
-
-```bash
-cmake -S . -B build/native -DMICO_WITH_RDK=ON -DMICO_WITH_AMR=ON \
-  -DCMAKE_PREFIX_PATH=/path/to/sdk/install
-cmake --build build/native --parallel 2
-```
-
-本机 Ubuntu 22.04 amd64 另提供无需系统安装的固定依赖路径：
+依赖已统一放入 vendor/。RDK 2.1 和 AMR SDK 1.0.0 均以公开头文件、静态库和必要原生共享依赖分发，不需要 SDK 源码、Python wheel 或工作区外的 SDK 安装。
 
 ```bash
 bash scripts/bootstrap-deps.sh
@@ -117,10 +109,8 @@ ctest --test-dir build/native --output-on-failure
 python3 web/server.py --executable build/native/micoultra-agent
 ```
 
-`bootstrap-robot-sdk.sh` 使用固定官方 RDK 提交和 SHA256 校验的官方静态库；匹配的 native 共享依赖取自固定 flexivrdk 2.1.0 wheel，保留 wheel 中的依赖目录与许可证，不使用其 Python 模块运行机器人。Asio 1.18.1/Eigen 3.4.0 由 Jammy 包提取到项目目录。AMR SDK 来源为干净的 `../flexiv_amr_sdk`，固定提交 c261329901603a5f1e0150bf37ab4ba071ed89ed；可用 AMR_SDK_SOURCE 指向同一提交的其他 checkout。所有产物位于 `.deps/` 与 `build*/`，脚本不连接设备、不开机、不清故障、不启动动作。
+两个 bootstrap 脚本均离线工作：校验 vendor/ 的版本和 SHA256，配置新构建目录，不下载或编译第三方依赖。也可以直接用 CMake 开启 MICO_WITH_RDK/MICO_WITH_AMR。当前预编译库面向 Ubuntu 22.04 x86_64；其他架构需替换完整匹配的依赖包。
 
-部署时必须保留与原生可执行文件匹配的共享依赖目录；本机 build/native 带有构建时运行库路径，不是独立可复制的发布包。现有 Web 仍可运行普通 build/default，robot.mode 默认禁用，不能把默认程序当成已经加载原生 SDK 的版本。
-
-官方依据：[RDK v2.1 源码](https://github.com/flexivrobotics/flexiv_rdk/tree/bfab04f4e385ca335ee3025bfefe70249b015578)。本实现参考 manager 的实际状态/控制逻辑，但未引入其 safe_pose 检查，也未复用其 Python 执行路径。
+CMake 为应用和测试配置相对运行库路径；安装得到的 bin/lib 包可以移动目录。库版本、来源、许可证和独立性验证见 [分发指南](distribution.md)。
 
 最终补充：普通构建的 robot_executor/tools/cli_contract 3/3 通过；隔离 Chrome 检查机器人任务未知状态、聊天气泡/刷新恢复、取消、摄像头叠框及 390px 布局通过，JavaScript 异常为 0。测试 POST 全部拦截、截图禁用，没有主动请求真实百炼、发送实机测试图片或实体运动。Python/JS/Bash 语法及 git diff --check 通过。

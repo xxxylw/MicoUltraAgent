@@ -1,0 +1,36 @@
+{
+  "RBDyn-1.9.3": [
+    {
+      "url": "https://raw.githubusercontent.com/jrl-umi3218/RBDyn/v1.9.3/LICENSE",
+      "file": "RBDyn-1.9.3-LICENSE"
+    }
+  ],
+  "tinyxml2-9.0.0": [
+    {
+      "url": "https://raw.githubusercontent.com/leethomason/tinyxml2/9.0.0/LICENSE.txt",
+      "file": "tinyxml2-9.0.0-LICENSE.txt"
+    }
+  ],
+  "yaml-cpp-0.7.0": [
+    {
+      "url": "https://raw.githubusercontent.com/jbeder/yaml-cpp/yaml-cpp-0.7.0/LICENSE",
+      "file": "yaml-cpp-0.7.0-LICENSE"
+    }
+  ],
+  "spdlog-1.9.2": [
+    {
+      "url": "https://raw.githubusercontent.com/gabime/spdlog/v1.9.2/LICENSE",
+      "file": "spdlog-1.9.2-LICENSE"
+    }
+  ],
+  "zenoh-c-1.9.0": [
+    {
+      "url": "https://raw.githubusercontent.com/eclipse-zenoh/zenoh-c/1.9.0/LICENSE",
+      "file": "zenoh-c-1.9.0-LICENSE"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/eclipse-zenoh/zenoh-c/1.9.0/NOTICE.md",
+      "file": "zenoh-c-1.9.0-NOTICE.md"
+    }
+  ]
+}

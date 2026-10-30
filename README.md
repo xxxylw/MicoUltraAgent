@@ -8,7 +8,7 @@ MICOUltra 机器人头部的语音交互与动作调度项目。讯飞 AIUI 板�
 
 ## 构建与运行
 
-环境为 Ubuntu 22.04 amd64，需要 GCC、CMake、zlib 开发文件、apt-get 和 dpkg-deb；Python 3 仅用于测试及硬件探针。
+构建环境为 Ubuntu 22.04 amd64，需要 GCC、CMake；Python 3 用于依赖校验、测试与本地 Web。项目库的头文件、静态库和原生共享依赖均随 vendor/ 分发，构建不需要安装系统开发库或访问相邻仓库。
 
 ```bash
 cd ~/workspace/MICOUltraAgent
@@ -18,7 +18,7 @@ cmake --build build/default --parallel 2
 ctest --test-dir build/default --output-on-failure
 ```
 
-依赖脚本从 Ubuntu 软件源下载固定版本的包，提取到 `.deps/`，不需要 sudo，不修改系统安装。具体版本记录在开发实施指南中。
+依赖脚本离线校验 vendor/ 的版本和 SHA256，不下载依赖、不需要 sudo。固定版本、来源与分发方式见 [vendor 说明](vendor/README.md) 和 [分发指南](docs/distribution.md)。
 
 ```bash
 ./build/default/micoultra-agent --help
@@ -65,7 +65,7 @@ Web 不再提供摄像头权限开关，模型默认可按需调用摄像头工�
 
 本目录是独立的本地 Git 仓库，分支为 `main`，当前不配置远端。提交身份为 `qiruihuang <qirui.huang@flexiv.com>`，仅作用于本仓库。
 
-跟踪源码、测试、示例配置、构建脚本和文档；忽略本地依赖、构建产物、日志、Python 缓存与私密配置。每次完成并验证修改后，使用 `git status`、`git diff` 检查，再提交为本地开发检查点。本地提交不是异机备份；远端同步待用户明确需要时再配置。
+跟踪源码、vendor 固定依赖包、测试、示例配置、构建脚本和文档；忽略旧 .deps 缓存、构建产物、日志、Python 缓存与私密配置。每次完成并验证修改后，使用 `git status`、`git diff` 检查，再提交为本地开发检查点。本地提交不是异机备份；远端同步待用户明确需要时再配置。
 
 ## 目标行为
 
@@ -146,8 +146,8 @@ MICOUltraAgent/
 ├── scripts/                # 依赖引导与硬件探针
 ├── config/                 # 示例与被忽略的本机配置
 ├── web/                    # 网页资源与本地面板服务
-├── .deps/                  # 被忽略的下载依赖
-└── build/                  # 被忽略的普通、原生、SDK 构建与旧产物归档
+├── vendor/                 # 固定第三方头文件、SDK 二进制、版本和许可证
+└── build/                  # 被忽略的普通、原生构建与旧产物归档
 ```
 
 目录职责与迁移说明见 [文件组织](docs/directory-layout.md)。

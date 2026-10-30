@@ -1,0 +1,108 @@
+{
+  "format": 1,
+  "platform": "Ubuntu 22.04 x86_64, glibc >= 2.35",
+  "dependencies": [
+    {
+      "name": "boost",
+      "version": "1.74.0",
+      "source": {
+        "provider": "Ubuntu Jammy development package",
+        "package": "libboost1.74-dev"
+      },
+      "directory": "boost"
+    },
+    {
+      "name": "json",
+      "version": "3.10.5",
+      "source": {
+        "provider": "Ubuntu Jammy development package",
+        "package": "nlohmann-json3-dev"
+      },
+      "directory": "json"
+    },
+    {
+      "name": "fmt",
+      "version": "8.1.1",
+      "source": {
+        "provider": "Ubuntu Jammy development package",
+        "package": "libfmt-dev"
+      },
+      "directory": "fmt"
+    },
+    {
+      "name": "spdlog",
+      "version": "1.9.2",
+      "source": {
+        "provider": "Ubuntu Jammy development package",
+        "package": "libspdlog-dev"
+      },
+      "directory": "spdlog"
+    },
+    {
+      "name": "asio",
+      "version": "1.18.1",
+      "source": {
+        "provider": "Ubuntu Jammy",
+        "package": "libasio-dev=1:1.18.1-1"
+      },
+      "directory": "asio"
+    },
+    {
+      "name": "eigen",
+      "version": "3.4.0",
+      "source": {
+        "provider": "Ubuntu Jammy",
+        "package": "libeigen3-dev=3.4.0-2ubuntu2"
+      },
+      "directory": "eigen"
+    },
+    {
+      "name": "openssl",
+      "version": "3.0.2",
+      "source": {
+        "provider": "Ubuntu Jammy installed development package",
+        "package": "libssl-dev=3.0.2-0ubuntu1.30"
+      },
+      "directory": "openssl"
+    },
+    {
+      "name": "zlib",
+      "version": "1.2.11",
+      "source": {
+        "provider": "Ubuntu Jammy installed development package",
+        "package": "zlib1g-dev=1:1.2.11.dfsg-2ubuntu9.2"
+      },
+      "directory": "zlib"
+    },
+    {
+      "name": "rdk",
+      "version": "2.1",
+      "source": {
+        "repository": "https://github.com/flexivrobotics/flexiv_rdk",
+        "commit": "bfab04f4e385ca335ee3025bfefe70249b015578",
+        "archive_sha256": "f5a0aab1fe2195ac28fd10764c6a3deb81d25789d7b04acb1e87e029f6924aea",
+        "runtime_provider": "flexivrdk 2.1.0 CPython 3.10 wheel; native .so files only",
+        "wheel_sha256": "dcd4044f76c156eaa09292ee1232ca6ea04fa9a613c69241fa8f79172f79162e"
+      },
+      "directory": "rdk"
+    },
+    {
+      "name": "amr",
+      "version": "1.0.0",
+      "source": {
+        "repository": "https://github.com/flexivrobotics/flexiv_amr_sdk",
+        "commit": "c261329901603a5f1e0150bf37ab4ba071ed89ed",
+        "build": "Release, GCC 12.3.0, C++17, static; no implementation sources shipped"
+      },
+      "directory": "amr"
+    }
+  ],
+  "system_requirements": [
+    "Linux loader and glibc",
+    "libstdc++6",
+    "libgcc_s",
+    "CMake and C++ compiler for builds",
+    "Python 3 and OpenSSL CLI for tests"
+  ],
+  "license_supplement": "licenses"
+}

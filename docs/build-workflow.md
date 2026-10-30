@@ -1,6 +1,6 @@
 # 构建、验证与重启
 
-更新日期：2026-10-30。所有命令从 MICOUltraAgent 仓库根目录运行。当前统一使用 build/default、build/native 与 build/amr-sdk；旧构建目录仅作为归档保留。
+更新日期：2026-10-30。所有命令从 MICOUltraAgent 仓库根目录运行。当前统一使用 build/default、build/native；旧构建目录仅作为归档保留。
 
 ## 普通构建
 
@@ -23,7 +23,7 @@ cmake --build build/native --parallel 2
 ctest --test-dir build/native --output-on-failure
 ```
 
-依赖脚本会配置 build/native，并将 AMR SDK 中间产物放到 build/amr-sdk。RDK 2.1 和 AMR SDK 的固定来源、共享依赖与手动 CMake 方式见 [机器人执行层](robot-executor-implementation.md)。原生构建不等于已启用运动；本机 robot.mode 默认禁用。
+依赖脚本离线校验 vendor/ 后配置 build/native，直接链接 vendor/rdk 与 vendor/amr 的预编译库；不再编译 AMR SDK 或访问相邻仓库。库版本与二进制分发见 [分发指南](distribution.md)。原生构建不等于已启用运动；本机 robot.mode 默认禁用。
 
 ## 运行与检查
 

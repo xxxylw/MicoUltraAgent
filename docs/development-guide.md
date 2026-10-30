@@ -304,3 +304,11 @@ ConversationContext 已实现稳定 prompt、每请求日期/星期/时区与设
 
 
 本次目录整理验证：普通版全套 CTest 14/14 通过，原生版 robot_executor/cli_contract/web_panel 3/3 通过；两个迁移后的浏览器回归均通过。Web 已以新原生路径启动，语音/视频就绪。源码业务行为和阶段验收状态沿用原记录，实机运动仍待现场验证。
+
+
+### 2026-10-30：第三方依赖随项目分发
+
+Boost、JSON、fmt、spdlog、OpenSSL、zlib、Asio、Eigen、RDK 与 AMR 统一固定到 vendor/。RDK/AMR 使用公开头文件与二进制包，移除相邻源码仓库和 .deps 的构建依赖。引导脚本改为离线完整性校验；CMake 使用随包 imported target 和相对运行库路径。具体包内容、编译及不含业务源码的 CLI 运行包见 [分发指南](distribution.md)。历史验证中的下载/源码构建方式保留作记录，不是当前构建入口。
+
+
+本次 vendor 迁移验证：普通版 CTest 16/16、原生关键回归 5/5 通过；独立 /tmp 目录缺少旧缓存与相邻 SDK 时原生构建成功。CLI 运行包移动目录后在无 LD_LIBRARY_PATH 覆盖下正常运行，未包含业务源码或私密配置。版本/许可证/校验清单随 vendor 提交，机器人控制仍保持禁用。

@@ -17,3 +17,8 @@ config/local*.json
 .env
 .env.*
 !.env.example
+!/vendor/**/*.a
+!/vendor/**/*.so
+!/vendor/**/*.so.*
+!/vendor/**/*.dylib
+!/vendor/**/*.dll

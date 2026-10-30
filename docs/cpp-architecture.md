@@ -272,3 +272,8 @@ AgentRuntime::Pump 在回答已生成、短句队列为空且最后一次播放�
 RobotExecutor 由运行入口创建并注入 AgentRuntime，内部 MotionAdapter 为 SDK 与模拟设备的替换接口；SDK 对象由独立工作线程独占。AgentRuntime 负责目标确认、有效期和会话约束；工具注册表的 robot_action 元数据只描述动作类别，不能直接跳过确认启动设备。查询与工具结果始终标记 simulated/native，不把模拟执行解释为实机动作。
 
 详细步骤、构建、验收及 SDK 限制见 [执行层实施与验收](robot-executor-implementation.md)。
+
+
+### 2026-10-30：固定 vendor 依赖
+
+所有第三方库从 vendor/ 的头文件与预编译包取得；根 CMake 不再搜索系统开发包或相邻 SDK 源码。RobotExecutor 的 SDK 接口与线程职责不变，RDK/AMR 的库版本与来源见 vendor/manifest.json。SDK 实现源码不随本项目分发，CMake imported target 保留必要传递依赖，运行库通过相对路径加载。
