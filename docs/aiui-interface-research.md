@@ -81,3 +81,12 @@ Flexiv 接口由主任务另行核查，参考 [RDK 2.1 Robot 文档](https://ww
 已下载到 logs/board-upgrade-20261030-172428/candidates/AIUI-6.8.0003.0011.aar，9,410,948 字节，SHA256=f205e01e1b21ffce60c29592fc9c3df5e028a185195f2b1d48560b801cd8874e。ZIP 完整性通过，包含 arm64-v8a/armeabi-v7a 的 libaiui.so 与 libvtn_mic1.so，从 arm64 库提取到 SDK 版本 6.8.0003.0011；包内没有 APK。这是 Android 集成用 AAR，不是已适配本套件的 AIUIService/UARTService 升级安装包。
 
 公开示例仓库 https://github.com/IflytekAIUI/DemoCode 的完整递归文件清单中未找到 AIUIService、UARTService 或 APK/AAR；仅发现示例中的旧 libaiui.so。公开二进制分发与完整引擎源码开放应区分，不能根据示例仓库或 Maven 元数据的许可证就推断板端服务及全部引擎源码可用。当前尚未拿到本套件可重建的服务源码/签名或兼容的升级 APK，因此未替换库、重签服务、安装 AAR 或修改板端。SDK 候选包已取得，板端升级和新音色验证仍待服务集成条件满足。
+
+
+### 2026-10-30：板端登录配置与完整服务包入口补充
+
+再次只读检查当前 /sdcard/AIUI/cfg/aiui.cfg：login 对象仅有 encrypt_login 字段，没有明文 appid/key/api_secret。本次未输出或解密该字段，不据此推断原应用归属；此前无法从明文读取 APPID 的原因应明确为加密登录配置，而非没有应用登录信息。切换自有应用需使用厂家支持的配置导入/替换流程，确认加密登录与明文登录的处理方式，不盲目混配。
+
+[官方评估板软件包说明](https://aiui-doc.xf-yun.com/project-1/doc-33/)明确完整包 bin 目录包含 AIUIService、UARTService 等服务和安装脚本，sample 包含部分服务示例源码；因此不能断言 AIUIService 无网络下载渠道。应在 AIUI 控制台资源下载中核查完整评估板/套件软件包及版本，当前已下载的 Maven AAR 不包含这些 APK，仍未取得并验证适用于当前 RK3588S 多模态板且含 SDK 6.8+ 的完整服务包。
+
+云端接入依据：[本套件使用手册](https://aiui-doc.xf-yun.com/project-1/doc-817/)提供回读配置、修改登录信息、推送并重启流程；[应用发布说明](https://aiui-doc.xf-yun.com/project-1/doc-4/)区分 main_box 测试环境与 main 已发布环境。用于聆小糖的新应用还必须与板端极速链路相匹配；用户自行创建云端应用不等于旧 SDK 自动升级。本次未写入板端配置或替换应用。
