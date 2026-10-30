@@ -74,6 +74,22 @@ class CliTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0)
             self.assertFalse(json.loads(result.stdout)['video']['enabled'])
 
+    def test_tts_config(self):
+        """Accept voice settings and retain zero and maximum parameter values."""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'tts.json'
+            for speed, volume in [(60, 40), (0, 100), (100, 0)]:
+                tts = {'vcn': 'x5_lingxiaotang_flow', 'speed': speed, 'volume': volume}
+                path.write_text(json.dumps({'tts': tts}))
+                result = self.invoke('--config', str(path), '--check-config')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout)['tts'], tts)
+            for tts in [{'speed': -1}, {'speed': 101}, {'volume': 101}, {'volume': -1},
+                        {'speed': 1.5}, {'volume': True}, {'speed': '60'}, {'vcn': 3},
+                        {'vcn': 'bad,voice'}, {'vcn': 'x' * 129}, {'unknown': 1}]:
+                path.write_text(json.dumps({'tts': tts}))
+                self.assertEqual(self.invoke('--config', str(path), '--check-config').returncode, 2, tts)
+
     def test_invalid_cli(self):
         """Check invalid options return exit code 2."""
         for args in [('--port', '65536'), ('--port', '-1'), ('--port', '2x'),

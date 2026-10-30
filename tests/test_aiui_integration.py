@@ -7,6 +7,7 @@ import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -245,6 +246,18 @@ class IntegrationTests(unittest.TestCase):
         stats = next(e for e in events if e['event'] == 'board.statistics')
         self.assertEqual(stats['faces']['image_frames_skipped'], 0)
         self.assertEqual(stats['face_events'], 3)
+
+    def test_tts_parameters(self):
+        """Send configured voice and synthesis controls inside the documented command."""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'tts.json'
+            path.write_text(json.dumps({'tts': {'vcn': 'x5_lingxiaotang_flow', 'speed': 60, 'volume': 40}}))
+            board = Board()
+            self.run_board(board, '--config', str(path), '--tts', 'Voice settings test')
+            self.assertEqual(len(board.commands), 1)
+            self.assertEqual(board.commands[0][2], {'type': 'tts', 'content': {
+                'action': 'start', 'text': 'Voice settings test',
+                'parameters': {'vcn': 'x5_lingxiaotang_flow', 'speed': '60', 'volume': '40'}}})
 
     def test_same_id_retry(self):
         """Retry handshake and commands with the same ID in one connection."""

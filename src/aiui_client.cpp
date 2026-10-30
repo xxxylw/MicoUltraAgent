@@ -149,7 +149,11 @@ void AiuiClient::Stop() {
 
 std::uint16_t AiuiClient::Speak(const std::string& text) {
     if (text.empty() || text.size() > 16000) throw std::invalid_argument("TTS text must contain 1..16000 bytes");
-    auto id = impl_->control_->Command({{"type", "tts"}, {"content", {{"action", "start"}, {"text", text}}}});
+    nlohmann::json parameters{{"speed", std::to_string(impl_->config_.tts_speed)},
+        {"volume", std::to_string(impl_->config_.tts_volume)}};
+    if (!impl_->config_.tts_vcn.empty()) parameters["vcn"] = impl_->config_.tts_vcn;
+    auto id = impl_->control_->Command({{"type", "tts"},
+        {"content", {{"action", "start"}, {"text", text}, {"parameters", std::move(parameters)}}}});
     impl_->handler_(TtsEvent{"submitted", 0, id});
     return id;
 }

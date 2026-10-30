@@ -319,3 +319,10 @@ Boost、JSON、fmt、spdlog、OpenSSL、zlib、Asio、Eigen、RDK 与 AMR 统一
 删除 ToolSpec 的 returns_image、ends_conversation、robot_action 和只读专用 read；改为通用 execute 完成回调与 available 能力过滤。工具 handler 通过 ToolContext 调用宿主能力，AgentRuntime 统一处理批次与结果，保留目标确认、告别播报及本轮图片状态的所有权。模型专用多模态内容和诊断 JSON 分开；取消轮次的迟到结果不续接对话，重复完成只交付一次。
 
 验证：普通版增量构建及 CTest 16/16 通过（含完整离线对话回归）；原生版增量构建及 tools、robot_executor、cli_contract、runtime_distribution、web_panel 5/5 通过。新增自定义延后工具单测覆盖注册即可接入、重复完成、取消、无效参数、异常与能力不可用。构建日志没有第三方源码编译，vendor 内容未改动。Web 已加载新原生程序，state 与视频帧接口均 HTTP 200。机器人保持禁用，本次没有实机运动验证；阶段仍沿用阶段四，现场验收项保持待确认。
+
+
+### 2026-10-30：可配置 TTS 音色、音量和语速
+
+新增 tts.vcn、tts.volume、tts.speed 配置及严格类型/范围校验；AiuiClient::Speak 在每次 start 的 content.parameters 中传入所选参数，自动回复和手动播报共用。示例与本机配置设置聆小糖 x5_lingxiaotang_flow、音量 40、语速 60，修改配置后重启即可，不必重新编译；机器人仍禁用。
+
+验证：原生版增量构建成功，CTest 16/16 通过。新增测试覆盖配置边界/非法输入和真实协议帧中的 parameters 内容；vendor 库没有重新编译。Web 已加载新程序，控制就绪、状态与视频帧 HTTP 200；短句实机合成开始/结束均 error=0。音色是否实际采用及音量/语速听感仍待用户确认：聆小糖的极速链路支持条件见 [接口核查记录](aiui-interface-research.md#2026-10-30tts-发音人与语速参数)。未调整板端 APPID、链路或固件，未执行机器人动作；阶段验收状态不变。

@@ -6,6 +6,18 @@ MICOUltra 机器人头部的语音交互与动作调度项目。讯飞 AIUI 板�
 
 项目约定：**代码与代码注释使用英文，README 和 docs 使用中文。**
 
+TTS 发音人与合成参数通过配置文件的 tts 设置；修改后重启程序即可，无需重新编译。例如：
+
+```json
+"tts": {
+  "vcn": "x5_lingxiaotang_flow",
+  "volume": 40,
+  "speed": 60
+}
+```
+
+vcn 为空时沿用板端默认发音人，speed/volume 为 0～100 的整数，未配置时为 50。聆小糖属于极速超拟人发音人，要求匹配的 SDK、服务链路和应用激活；上位机传参不代表板端已经支持该音色。详见 [TTS 参数核查](docs/aiui-interface-research.md#2026-10-30tts-发音人与语速参数)。
+
 ## 构建与运行
 
 构建环境为 Ubuntu 22.04 amd64，需要 GCC、CMake；Python 3 用于依赖校验、测试与本地 Web。项目库的头文件、静态库和原生共享依赖均随 vendor/ 分发，构建不需要安装系统开发库或访问相邻仓库。

@@ -40,3 +40,13 @@ Flexiv 接口由主任务另行核查，参考 [RDK 2.1 Robot 文档](https://ww
 已读取用户提供的 doc395/396/397/398 正文。其中 [平台功能使用手册](https://aiui-doc.xf-yun.com/project-2/doc-397/)第 2.2 节“USB声卡回采接入”明确说明回采接线、功放后与扬声器相同信号的接入、增益/失真/时延检查和声卡第 3、4 位拨码增益调整。[白皮书](https://aiui-doc.xf-yun.com/project-2/doc-395/)列回声消除 -25dB 为标配，且配件包含回采线；这不证明现场接线与效果已合格。
 
 四份文档正文中未找到当前 socket 可直接使用的 AEC 开关或 channel_filter 设置办法。具体证据、图片及后续核查方法见 [套件 AEC 文档核查](aiui-aec-research.md)。优先按本套件 USB 声卡回采说明核对实物，不直接沿用其他 RK 板型配置。
+
+
+## 2026-10-30：TTS 发音人与语速参数
+
+依据[本套件开发手册](https://aiui-doc.xf-yun.com/project-2/doc-398/)“文本合成”命令，content.parameters 为可选合成参数对象；[主动合成说明](https://aiui-doc.xf-yun.com/project-1/doc-23/)列出 vcn、speed、volume、pitch。C++ Speak 现将配置的 vcn（非空时）、speed、volume 以字符串值放入该对象，所有自动回答与手动播报共用入口；stop 消息不携带合成参数。
+
+用户指定聆小糖（x5_lingxiaotang_flow）、volume=40、speed=60，写入示例与被忽略的本机配置。[发音人列表](https://aiui-doc.xf-yun.com/project-1/doc-93/)说明聆小糖仅在极速超拟人交互链路支持，并需在平台激活；[SDK 配置](https://aiui-doc.xf-yun.com/project-1/doc-13/)说明极速超拟人链路需 6.8.xxx 及以上。本项目历史实机记录为 6.6.0001.0046，故仅传参不能保证支持该音色，未自动修改板端 APPID、链路或升级固件。
+
+
+本次短句实机检查：Web 手动播报收到 HTTP 202，随后板端上报 synthesis_started 与 synthesis_ended（error=0）。这证明本次请求成功合成，不证明固件实际采用指定音色或精确执行各参数；聆小糖音色、音量和语速的听感仍待用户确认。Web 控制通道就绪，状态与视频帧 HTTP 200；未修改板端持久配置或执行机器人动作。

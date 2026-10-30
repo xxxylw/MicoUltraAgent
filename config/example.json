@@ -78,5 +78,10 @@
     "stale_ms": 2000,
     "task_timeout_ms": 300000,
     "confirmation_ms": 30000
+  },
+  "tts": {
+    "vcn": "x5_lingxiaotang_flow",
+    "volume": 40,
+    "speed": 60
   }
 }

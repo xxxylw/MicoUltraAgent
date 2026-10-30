@@ -51,7 +51,7 @@ void read_config(const std::string& path, Config& config) {
         throw std::invalid_argument("invalid JSON config");
     }
     // Reject unknown keys before reading each config section.
-    require_keys(data, {"board", "video", "timeouts", "logging", "asr", "agent", "llm", "context", "tools", "vision", "robot"}, "config");
+    require_keys(data, {"board", "video", "timeouts", "logging", "asr", "tts", "agent", "llm", "context", "tools", "vision", "robot"}, "config");
     try {
         if (data.contains("robot")) {
             const auto& value = data.at("robot");
@@ -95,6 +95,13 @@ void read_config(const std::string& path, Config& config) {
                 config.ack_timeout_ms = integer(timeouts.at("ack_ms").dump(),
                                                  "timeouts.ack_ms", 1, 60000);
             }
+        }
+        if (data.contains("tts")) {
+            const auto& value = data.at("tts");
+            require_keys(value, {"vcn", "speed", "volume"}, "tts");
+            if (value.contains("vcn")) config.tts_vcn = value.at("vcn").get<std::string>();
+            if (value.contains("speed")) config.tts_speed = integer(value.at("speed").dump(), "tts.speed", 0, 100);
+            if (value.contains("volume")) config.tts_volume = integer(value.at("volume").dump(), "tts.volume", 0, 100);
         }
         if (data.contains("asr")) {
             const auto& value = data.at("asr");
@@ -186,6 +193,9 @@ void validate(const Config& config) {
     }
     if (config.receive_images && !config.faces_enabled)
         throw std::invalid_argument("video.receive_images requires video.enabled");
+    if (config.tts_vcn.size() > 128 || config.tts_vcn.find_first_not_of(
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") != std::string::npos)
+        throw std::invalid_argument("tts.vcn must be an empty default or a voice ID of up to 128 characters");
     if (config.agent_name.empty() || config.agent_name.size() > 64 || config.system_prompt.size() > 16000)
         throw std::invalid_argument("invalid agent name or prompt length");
     if (config.wake_aliases.size() > 8 || std::any_of(config.wake_aliases.begin(), config.wake_aliases.end(),
@@ -289,6 +299,7 @@ nlohmann::json describe(const Config& config) {
             {"tools", {{"enabled", config.enabled_tools}, {"max_calls_per_turn", config.tool_max_calls}, {"max_rounds_per_turn", config.tool_max_rounds}}},
             {"context", {{"time_zone", config.context_time_zone}, {"history_turns", config.context_history_turns}, {"history_bytes", config.context_history_bytes}}},
             {"asr", {{"text_idle_ms", config.asr_text_idle_ms}}},
+            {"tts", {{"vcn", config.tts_vcn}, {"speed", config.tts_speed}, {"volume", config.tts_volume}}},
             {"agent", {{"name", config.agent_name}, {"wake_aliases", config.wake_aliases}, {"wake_timeout_ms", config.wake_timeout_ms}}},
             {"llm", {{"enabled", config.llm_enabled}, {"provider", config.llm_provider},
                 {"model", config.llm_model}, {"api_key_configured", !config.llm_api_key.empty()},
