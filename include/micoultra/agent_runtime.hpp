@@ -57,6 +57,8 @@ class AgentRuntime {
     bool connected_ = false, stopped_ = false, waiting_ = false, generating_ = false;
     bool idle_ = false, submitted_ = false, began_ = false, done_ = false;
     bool fence_ = false, greeting_ = false;
+    bool replace_next_ = false;
+    bool end_after_playback_ = false;
     std::string buffer_, answer_, question_, phase_ = "idle";
     std::deque<std::string> queue_;
     ConversationContext context_;

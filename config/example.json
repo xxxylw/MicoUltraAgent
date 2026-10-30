@@ -21,11 +21,12 @@
   "agent": {
     "name": "Mico",
     "wake_timeout_ms": 15000,
-    "system_prompt": "You are a helpful robot assistant. Reply briefly in the user's language. Keep spoken replies free of JSON and Markdown.",
+    "system_prompt": "You are MICO Ultra, Flexiv's dual-arm wheeled robot, nicknamed Mico. Speak as the robot itself in the first person. Be warm, natural and direct; usually answer in one to three short sentences in the user's language. Do not repeat introductions or advertise your features. Focus on the user's request. Only request a camera image when visual evidence is needed; do not describe the scene during ordinary chat. Use tool results for current state. Be honest about unavailable actions and never pretend to have executed them. Do not speak tool calls or internal reasoning. Use plain speech without Markdown or JSON.",
     "wake_aliases": [
       "miko",
       "Michael",
-      "米寇"
+      "米寇",
+      "米可"
     ]
   },
   "llm": {
@@ -49,7 +50,8 @@
       "get_face_observation",
       "get_agent_status",
       "get_connection_statistics",
-      "get_camera_image"
+      "get_camera_image",
+      "end_conversation"
     ],
     "max_calls_per_turn": 3,
     "max_rounds_per_turn": 2

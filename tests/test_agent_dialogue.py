@@ -23,6 +23,7 @@ class DialogueBoard(wire.Board):
         self.control_socket = None
         self.send_lock = threading.Lock()
         self.ident = 100
+        self.auto_begin = True
         super().__init__()
 
     def send(self, value):
@@ -65,7 +66,7 @@ class DialogueBoard(wire.Board):
             if kind == 5:
                 value = json.loads(payload)
                 self.commands.append(value['content'])
-                if value['content']['action'] == 'start':
+                if value['content']['action'] == 'start' and self.auto_begin:
                     self.player(1)
 
 
@@ -107,12 +108,14 @@ class ModelHandler(http.server.BaseHTTPRequestHandler):
                     time.sleep(.45)
                 if mode == 'tools_stall' or (mode == 'tools_vision' and prior == 0):
                     self.server.release.wait(3)
-                if mode == 'tools_one' and prior >= 1:
-                    event({'content': '查询完成。'})
+                if mode in ('tools_one', 'tools_end', 'tools_end_invalid') and prior >= 1:
+                    event({'content': '再见。需要时叫我。' if mode == 'tools_end' else '查询完成。'})
                     event({}, 'stop')
                 else:
                     event({'content': '查询前说明不应播报。'})
                     specs = [('get_device_status' if prior == 0 else 'get_current_time', '{}')]
+                    if mode in ('tools_end', 'tools_end_invalid'):
+                        specs = [('end_conversation', '{"extra":1}' if mode == 'tools_end_invalid' else '{}')]
                     if mode in ('tools_camera', 'tools_vision', 'tools_camera_repeat', 'tools_camera_invalid'):
                         specs = [('get_camera_image', '{"path":"/tmp/no"}' if mode == 'tools_camera_invalid' else '{}')]
                     if mode == 'tools_status':
@@ -135,6 +138,8 @@ class ModelHandler(http.server.BaseHTTPRequestHandler):
                 return
 
             texts = ['你好。'] if greeting else ['第一句。', '第二句。']
+            if mode == 'tools_end':
+                texts = ['再见。', '需要时叫我。']
             if mode == 'tts_spacing':
                 texts = ['我现在能看到 ', '1 个人。']
             if mode == 'tts_examples':
@@ -193,7 +198,7 @@ class DialogueTests(unittest.TestCase):
         self.thread.start()
         config = {'tools': {'enabled': []}, 'vision': {'max_frame_age_ms': 300}, 'board': {'host': '127.0.0.1', 'port': self.board.sockets[0].getsockname()[1]},
                   'video': {'port': self.board.sockets[1].getsockname()[1]},
-                  'agent': {'name': 'MICO', 'wake_aliases': ['miko', 'Michael'], 'wake_timeout_ms': 1000, 'system_prompt': 'Fixture system prompt.'},
+                  'agent': {'name': 'MICO', 'wake_aliases': ['miko', 'Michael', '米可'], 'wake_timeout_ms': 1000, 'system_prompt': 'Fixture system prompt.'},
                   'llm': {'enabled': True, 'provider': 'bailian', 'model': 'fixture',
                           'api_key': 'private-secret', 'ca_file': str(self.cert), 'timeout_ms': 1000,
                           'base_url': f'https://localhost:{self.http.server_port}/v1'}}
@@ -255,7 +260,7 @@ class DialogueTests(unittest.TestCase):
         """Restart only the fixture agent with tools enabled."""
         self.bridge.close()
         self.config['tools'] = {'enabled': ['get_device_status', 'get_playback_status', 'get_current_time',
-                                           'get_face_observation', 'get_agent_status', 'get_connection_statistics', 'get_camera_image'],
+                                           'get_face_observation', 'get_agent_status', 'get_connection_statistics', 'get_camera_image', 'end_conversation'],
                                 'max_calls_per_turn': budget}
         self.config['llm']['timeout_ms'] = timeout_ms
         path = self.root / 'tools-config.json'
@@ -676,7 +681,7 @@ class DialogueTests(unittest.TestCase):
 
     def test_configured_wake_aliases(self):
         """Each spelling alias generates a prompt-backed greeting, not a fixed reply."""
-        for text in ['你好miko', '你好Michael', 'Hi, MiKo!', 'Hello MICHAEL']:
+        for text in ['你好miko', '你好Michael', 'Hi, MiKo!', 'Hello MICHAEL', '你好米可']:
             self.greet(text)
             self.assertEqual(self.bridge.latest_agent['phase'], 'listening')
 
@@ -701,7 +706,7 @@ class DialogueTests(unittest.TestCase):
         self.assertNotIn('后面', json.dumps(request, ensure_ascii=False))
 
     def test_only_final_wake_interrupts_and_late_playback_cannot_resume(self):
-        """Partial and ordinary Finals do not interrupt; wake Final fences all old speech."""
+        """Partial and ordinary Finals do not interrupt; wake Final replaces old speech without operator confirmation."""
         self.http.mode = 'slow'
         self.ask()
         self.wait(lambda: len(self.starts()) == 1)
@@ -717,8 +722,9 @@ class DialogueTests(unittest.TestCase):
         self.http.release.set()
         self.board.player(5)
         time.sleep(.25)
-        self.assertEqual(len(self.starts()), 1)
-        self.assertTrue(self.bridge.latest_agent['requires_idle_confirmation'])
+        self.wait(lambda: len(self.starts()) == 2)
+        self.assertEqual(self.starts(), ['第一句。', '你好。'])
+        self.assertFalse(self.bridge.latest_agent['requires_idle_confirmation'])
         self.wait(lambda: self.bridge.latest_model is not None and self.bridge.latest_model['done'])
         self.assertEqual(self.bridge.latest_model['text'], '你好。')
         self.assertGreater(self.bridge.latest_model['turn_id'], turn)
@@ -731,6 +737,93 @@ class DialogueTests(unittest.TestCase):
         self.assertIn('question', inputs)
         self.assertIn('ignored_busy', inputs)
         self.assertIn('interrupt', inputs)
+
+    def test_interrupt_replacement_ignores_old_events_until_new_begin(self):
+        """Stop needs no completion; old events before replacement BEGIN cannot advance speech."""
+        self.http.mode = 'slow'
+        self.ask()
+        self.wait(lambda: self.bridge.latest_agent['playback'] == 'playing')
+        self.board.auto_begin = False
+        self.board.say('你好米可')
+        self.wait(lambda: len(self.starts()) == 2)
+        self.assertEqual(self.starts(), ['第一句。', '你好。'])
+        self.board.player(5)
+        self.board.player(4)
+        time.sleep(.1)
+        self.assertEqual(self.bridge.latest_agent['playback'], 'pending')
+        self.assertFalse(self.bridge.latest_agent['requires_idle_confirmation'])
+        self.board.player(1)
+        self.wait(lambda: self.bridge.latest_agent['playback'] == 'playing')
+        self.board.player(5)
+        self.wait(lambda: self.bridge.latest_agent['reason'] == 'greeting_completed')
+        self.http.mode = 'normal'
+        self.http.release.set()
+        self.board.auto_begin = True
+        self.board.say('新的问题')
+        self.wait(lambda: len(self.starts()) == 3)
+        self.wait(lambda: self.bridge.latest_agent['playback'] == 'playing')
+        self.board.player(5)
+        self.wait(lambda: len(self.starts()) == 4)
+        self.wait(lambda: self.bridge.latest_agent['playback'] == 'playing')
+        self.board.player(5)
+        self.wait(lambda: self.bridge.latest_agent['reason'] == 'answer_completed')
+        self.assertFalse(self.bridge.latest_agent['requires_idle_confirmation'])
+
+    def test_end_conversation_sleeps_after_farewell_and_requires_wake(self):
+        """End only after the full farewell, then ignore normal speech until a wake."""
+        self.enable_tools('tools_end', submit=False)
+        self.greet()
+        self.board.say('退下吧，再见')
+        self.wait(lambda: self.bridge.latest_model and self.bridge.latest_model['done'])
+        self.wait(lambda: self.starts() == ['再见。'])
+        self.wait(lambda: self.bridge.latest_agent['playback'] == 'playing')
+        self.assertNotEqual(self.bridge.latest_agent['reason'], 'conversation_ended')
+        self.assertFalse(any(e['event'] == 'agent.notice' for e in self.bridge.snapshot()['history']))
+        self.assertEqual(self.http.requests[-1][2]['tool_choice'], 'none')
+        self.board.player(5)
+        self.wait(lambda: self.starts() == ['再见。', '需要时叫我。'])
+        self.wait(lambda: self.bridge.latest_agent['playback'] == 'playing')
+        self.board.player(5)
+        self.wait(lambda: self.bridge.latest_agent['reason'] == 'conversation_ended')
+        self.assertEqual(self.bridge.latest_agent['phase'], 'idle')
+        self.board.say('还有一个问题')
+        self.wait(lambda: any(e['event'] == 'agent.input' and e['kind'] == 'ignored_asleep'
+                             for e in self.bridge.snapshot()['history']))
+        count = len(self.http.requests)
+        time.sleep(1.1)
+        self.assertEqual(len(self.http.requests), count)
+        self.assertEqual(self.bridge.latest_agent['reason'], 'conversation_ended')
+        self.board.say('你好米可')
+        self.wait(lambda: len(self.starts()) == 3)
+        self.wait(lambda: self.bridge.latest_agent['playback'] == 'playing')
+        self.board.player(5)
+        self.wait(lambda: self.bridge.latest_agent['reason'] == 'greeting_completed')
+        self.assertEqual(self.bridge.latest_agent['phase'], 'listening')
+
+    def test_invalid_end_conversation_does_not_close_followup(self):
+        """Rejected tool arguments must not apply the deferred exit effect."""
+        self.enable_tools('tools_end_invalid')
+        self.wait(lambda: self.bridge.latest_model and self.bridge.latest_model['done'])
+        self.wait(lambda: self.starts() == ['查询完成。'])
+        self.wait(lambda: self.bridge.latest_agent['playback'] == 'playing')
+        self.board.player(5)
+        self.wait(lambda: self.bridge.latest_agent['reason'] == 'answer_completed')
+        self.assertEqual(self.bridge.latest_agent['phase'], 'listening')
+        results = [e for e in self.bridge.snapshot()['history'] if e['event'] == 'tool.result']
+        self.assertEqual(results[-1]['result']['error'], 'invalid_arguments')
+
+    def test_interrupt_farewell_clears_pending_exit(self):
+        """Interrupting a farewell must not put the replacement greeting to sleep."""
+        self.enable_tools('tools_end')
+        self.wait(lambda: self.starts() == ['再见。'])
+        self.wait(lambda: self.bridge.latest_agent['playback'] == 'playing')
+        self.board.say('你好米可')
+        self.wait(lambda: self.starts() == ['再见。', '你好。'])
+        self.wait(lambda: self.bridge.latest_agent['playback'] == 'playing')
+        self.board.player(5)
+        self.wait(lambda: self.bridge.latest_agent['reason'] == 'greeting_completed')
+        self.assertEqual(self.bridge.latest_agent['phase'], 'listening')
+        self.assertNotIn('需要时叫我。', self.starts())
 
     def test_provider_errors_do_not_leak_key_or_play_queued_tail(self):
         """Report an HTTP failure without logging response bodies or authentication."""

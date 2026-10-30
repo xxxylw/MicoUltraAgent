@@ -118,6 +118,14 @@ async def main():
     return {count:document.querySelectorAll('.assistant[data-turn="903"]').length,text:node.querySelector('.bubble').textContent,badge:node.querySelector('.badge').textContent,notice:$('playback-notice').hidden};
   })()""")
   assert restored=={'count':1,'text':'刷新恢复测试','badge':'播报完成','notice':True},restored
+  ended=await js("""(()=>{
+    handle({event:'agent.state',turn_id:904,name:'MICO',phase:'thinking',reason:'model_requested',enabled:true,playback:'idle',requires_idle_confirmation:false});
+    handle({event:'model.done',turn_id:904,text:'再见，需要时叫我。'});
+    handle({event:'agent.state',turn_id:904,name:'MICO',phase:'idle',reason:'conversation_ended',enabled:true,playback:'idle',requires_idle_confirmation:false});
+    const node=state.messageNodes.get('model/904');
+    return {text:node.querySelector('.bubble').textContent,badge:node.querySelector('.badge').textContent,hint:$('dialogue-help').textContent};
+  })()""")
+  assert ended['text']=='再见，需要时叫我。' and ended['badge']=='播报完成' and '对话已结束' in ended['hint'],ended
   await js("handle({event:'web.disconnected'})")
   disconnected=await js("document.getElementById('speak').disabled&&document.getElementById('stop').disabled&&document.getElementById('camera-empty').hidden===false")
   assert disconnected

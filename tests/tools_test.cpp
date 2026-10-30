@@ -31,4 +31,10 @@ int main() {
     Check(many["face_count"] == 32 && many["faces"].size() == 8 && many["truncated"] == true);
     Check(ToolSchemas({}).empty());
     Check(ToolSchemas(enabled).size() == 1);
+    const std::vector<std::string> exit_tool{"end_conversation"};
+    auto farewell = ExecuteTool(exit_tool, "end_conversation", "{}", facts);
+    Check(farewell["ok"] == true && farewell["data"]["status"] == "scheduled");
+    Check(farewell["data"]["after"] == "farewell_playback_completed");
+    Check(ExecuteTool(exit_tool, "end_conversation", "{\"extra\":1}", facts)["error"] == "invalid_arguments");
+    Check(ExecuteTool({}, "end_conversation", "{}", facts)["error"] == "unknown_or_disabled_tool");
 }

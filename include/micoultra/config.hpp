@@ -20,7 +20,7 @@ struct Config {
     std::string log_level = "info";
     int asr_text_idle_ms = 700;
     std::string agent_name = "Mico";
-    std::vector<std::string> wake_aliases;
+    std::vector<std::string> wake_aliases{"米可"};
     int wake_timeout_ms = 15000;
     bool llm_enabled = false;
     std::string llm_provider = "bailian";
@@ -33,13 +33,13 @@ struct Config {
     int context_history_turns = 6;
     int context_history_bytes = 32768;
     std::vector<std::string> enabled_tools = {"get_device_status", "get_playback_status", "get_current_time",
-        "get_face_observation", "get_agent_status", "get_connection_statistics", "get_camera_image"};
+        "get_face_observation", "get_agent_status", "get_connection_statistics", "get_camera_image", "end_conversation"};
     int tool_max_calls = 3;
     int tool_max_rounds = 2;
     bool vision_enabled = true;
     int vision_max_frame_age_ms = 1500;
     int vision_max_image_bytes = 524288;
-    std::string system_prompt = "You are a helpful robot assistant. Reply briefly in the user's language. Keep spoken replies free of JSON and Markdown.";
+    std::string system_prompt = "You are MICO Ultra, Flexiv's dual-arm wheeled robot, nicknamed Mico. Speak as the robot itself in the first person. Be warm, natural and direct; usually answer in one to three short sentences in the user's language. Do not repeat introductions or advertise your features. Focus on the user's request. Only request a camera image when visual evidence is needed; do not describe the scene during ordinary chat. Use tool results for current state. Be honest about unavailable actions and never pretend to have executed them. Do not speak tool calls or internal reasoning. Use plain speech without Markdown or JSON.";
 
 };
 

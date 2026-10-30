@@ -66,7 +66,7 @@ if(BUILD_TESTING)
   set_tests_properties(web_panel PROPERTIES TIMEOUT 30 LABELS "loopback")
   add_test(NAME agent_dialogue COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_agent_dialogue.py" "$<TARGET_FILE:micoultra-agent>")
-  set_tests_properties(agent_dialogue PROPERTIES TIMEOUT 45 LABELS "loopback")
+  set_tests_properties(agent_dialogue PROPERTIES TIMEOUT 60 LABELS "loopback")
   add_test(NAME aiui_integration COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_aiui_integration.py" "$<TARGET_FILE:micoultra-agent>")
   set_tests_properties(aiui_integration PROPERTIES TIMEOUT 40 LABELS "loopback")

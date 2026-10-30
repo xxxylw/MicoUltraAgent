@@ -14,13 +14,14 @@ struct FaceFrame;
 nlohmann::json FaceSnapshot(const FaceFrame* frame, bool connected, std::uint64_t epoch,
                            std::chrono::steady_clock::time_point now);
 
-/// Small read-only functions. Handlers read a fresh snapshot and must not block.
+/// Local functions. Handlers return data; AgentRuntime applies validated dialogue effects.
 struct ToolSpec {
     std::string name, description;
     nlohmann::json parameters;
     std::function<bool(const nlohmann::json&)> validate;
     std::function<nlohmann::json(const nlohmann::json&, const nlohmann::json&)> read;
     bool returns_image = false;
+    bool ends_conversation = false;
 };
 /// Definitions and execution share one registry; add future tools here.
 const std::vector<ToolSpec>& Tools();

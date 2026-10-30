@@ -85,6 +85,7 @@ void AgentRuntime::Cancel(bool stop_audio) {
     context_.Finish(turn_, "", false);
     ++turn_;
     waiting_ = generating_ = done_ = greeting_ = false;
+    end_after_playback_ = false;
     wake_timer_.cancel(); playback_timer_.cancel(); turn_timer_.cancel(); ++play_serial_;
     model_.Cancel(); queue_.clear(); buffer_.clear(); answer_.clear(); question_.clear();
     exchanges_.clear(); draft_.clear(); question_frame_.reset();
@@ -95,7 +96,7 @@ void AgentRuntime::Cancel(bool stop_audio) {
             try { board_.StopSpeech(); } catch (const std::exception&) {}
         }
     }
-    submitted_ = began_ = false;
+    submitted_ = began_ = false; replace_next_ = false;
 }
 
 void AgentRuntime::WaitForQuestion(const std::string& reason) {
@@ -118,7 +119,13 @@ void AgentRuntime::OnAsr(const AsrResult& event, std::shared_ptr<const ImageFram
     };
     if (Wake(event.text)) {
         const bool interrupted = generating_ || done_ || submitted_ || !queue_.empty();
+        // A new start replaces board audio; no stop-completed event is required.
+        const bool replace = submitted_ || replace_next_;
         Cancel(true);
+        if (replace && connected_) {
+            replace_next_ = true;
+            fence_ = false;
+        }
         input(interrupted ? "interrupt" : "wake");
         StartModel("你好，" + config_.agent_name + "。", true);
         return;
@@ -132,6 +139,7 @@ void AgentRuntime::StartModel(const std::string& question, bool greeting, std::s
     ++turn_;
     waiting_ = false; wake_timer_.cancel();
     greeting_ = greeting;
+    end_after_playback_ = false;
     question_ = question; answer_.clear(); buffer_.clear();
     generating_ = true; done_ = false;
     Emit("thinking", "model_requested");
@@ -201,7 +209,10 @@ void AgentRuntime::RunTools(const nlohmann::json& calls) {
         ModelResult(turn_, "error", "tool_round_limit"); return;
     }
     ++tool_rounds_;
-    if (!tool_notice_) {
+    const bool has_query = std::any_of(calls.begin(), calls.end(), [](const auto& call) {
+        return call.at("function").at("name") != "end_conversation";
+    });
+    if (!tool_notice_ && has_query) {
         tool_notice_ = true;
         // User-requested acknowledgement; factual answers still come from the model.
         queue_.push_back("我看看。");
@@ -241,6 +252,8 @@ void AgentRuntime::RunTools(const nlohmann::json& calls) {
         nlohmann::json content;
         const auto& tools = Tools();
         const auto spec = std::find_if(tools.begin(), tools.end(), [&](const auto& tool) { return tool.name == name; });
+        if (result.value("ok", false) && spec != tools.end() && spec->ends_conversation)
+            end_after_playback_ = true;
         if (result.value("ok", false) && spec != tools.end() && spec->returns_image && question_frame_) {
             if (!question_image_.value("attached", false)) {
                 const auto& bytes = question_frame_->bytes;
@@ -261,7 +274,7 @@ void AgentRuntime::RunTools(const nlohmann::json& calls) {
         batch.push_back({{"role", "tool"}, {"tool_call_id", id}, {"content", content}});
     }
     for (const auto& message : batch) exchanges_.push_back(message);
-    RequestStep(tool_calls_ < config_.tool_max_calls && tool_rounds_ < config_.tool_max_rounds);
+    RequestStep(!end_after_playback_ && tool_calls_ < config_.tool_max_calls && tool_rounds_ < config_.tool_max_rounds);
 }
 
 void AgentRuntime::ModelResult(std::uint64_t turn, const std::string& phase, const std::string& text) {
@@ -345,7 +358,7 @@ void AgentRuntime::PlaybackUnknown(const std::string& reason) {
     wake_timer_.cancel();
     context_.Finish(turn_, "", false);
     playback_timer_.cancel(); ++play_serial_;
-    idle_ = submitted_ = began_ = false; fence_ = true;
+    idle_ = submitted_ = began_ = false; fence_ = true; replace_next_ = false;
     queue_.clear(); buffer_.clear();
     model_.Cancel(); turn_timer_.cancel(); generating_ = done_ = false;
     Emit("error", reason);
@@ -354,7 +367,7 @@ void AgentRuntime::PlaybackUnknown(const std::string& reason) {
 void AgentRuntime::Pump() {
     if (stopped_ || !connected_) return;
     if (!queue_.empty() && !submitted_) {
-        if (!idle_ || fence_) { Emit("thinking", "playback_unknown"); return; }
+        if ((!idle_ && !replace_next_) || fence_) { Emit("thinking", "playback_unknown"); return; }
         auto sentence = std::move(queue_.front()); queue_.pop_front();
         submitted_ = true; idle_ = false; began_ = false;
         try {
@@ -375,7 +388,11 @@ void AgentRuntime::Pump() {
         done_ = greeting_ = false;
         question_frame_.reset(); exchanges_.clear();
         answer_.clear(); question_.clear();
-        WaitForQuestion(was_greeting ? "greeting_completed" : "answer_completed");
+        if (end_after_playback_) {
+            end_after_playback_ = false;
+            waiting_ = false; wake_timer_.cancel();
+            Emit("idle", "conversation_ended");
+        } else WaitForQuestion(was_greeting ? "greeting_completed" : "answer_completed");
     }
 }
 
@@ -389,7 +406,7 @@ void AgentRuntime::OnConnection(const ConnectionEvent& event) {
     }
     if (event.channel != "control") return;
     if (epoch_ != event.epoch || !event.ready) {
-        connected_ = false; Cancel(false); idle_ = false; fence_ = true;
+        connected_ = false; Cancel(false); idle_ = false; fence_ = true; replace_next_ = false;
     }
     epoch_ = event.epoch; connected_ = event.ready;
     Emit("idle", connected_ ? "connected_playback_unknown" : "control_disconnected");
@@ -417,11 +434,14 @@ void AgentRuntime::OnFaces(const FaceFrame& event) {
 
 void AgentRuntime::OnPlayback(const PlaybackEvent& event) {
     if (stopped_ || event.epoch != epoch_ || !connected_) return;
+    // Cancelled playback may finish while the replacement model is still generating.
+    // Only a BEGIN after replacement submission can activate its completion handling.
+    if (replace_next_ && (!submitted_ || event.status != 1)) return;
     if (fence_) { Emit(phase_, "unattributed_playback_event"); return; }
     if (!submitted_) { PlaybackUnknown("external_playback_event"); return; }
     if (event.status == 1) {
         if (began_) { PlaybackUnknown("overlapping_playback"); return; }
-        began_ = true;
+        began_ = true; replace_next_ = false;
         const auto serial = ++play_serial_;
         playback_timer_.expires_after(std::chrono::seconds(120));
         playback_timer_.async_wait([this, serial](const boost::system::error_code& e) {
@@ -453,6 +473,7 @@ nlohmann::json AgentRuntime::Command(const std::string& action, const std::strin
         idle_ = true; fence_ = false; Emit(waiting_ ? "listening" : "idle", "operator_confirmed_idle");
         return {{"command_id", 0}};
     }
+    replace_next_ = false;
     const bool needed_stop = submitted_ || !idle_;
     Cancel(true);
     if (action == "stop") {
