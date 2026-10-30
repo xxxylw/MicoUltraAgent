@@ -104,3 +104,10 @@ ADB 回读当前板端为 LubanCat-4，Android 12、API 32、arm64-v8a。这一 
 Android_aiui6.8.0003.0011_abb0f3b1.zip（14,665,272 字节），SHA256=d8b3476f99affd6f91fe1b9a9177fed616b128a593d17034c7a293059c55acf5；ZIP 完整性通过，共 438 项。包含 AIUI.jar、arm64-v8a（ELF machine=183）与 armeabi-v7a 的 libaiui.so，从两份库均提取到版本 6.8.0003.0011。系统、架构与目标 SDK 主版本匹配，但它仍是集成开发包。
 
 包内没有 APK、AIUIService/UARTService/MMSP 工程或安装脚本；示例为 AIUIChatDemo、AIUISimpleDemo、CppAIUIDemo，Android manifest 的包名为 com.iflytek.aiui.demo.chat，不能当作现有 com.iflytek.aiuiservice 的更新。ChatService 属于示例聊天服务，不是套件 AIUIService。此次未运行示例、替换板端库或修改凭据；SDK 开发材料已齐，仍需适配的服务 APK 或可重建现有服务的源码与构建/签名条件。后续不应再要求用户重复下载普通 Linux/Android SDK，应明确获取多模态套件服务升级包。
+
+
+### 2026-10-30：AIUIService/UARTService 公开下载专项搜索
+
+再次按 APK 名称、Android 包名检索公开网页；通过 GitHub API 检查 IflytekAIUI 账户仓库，aiui_framework 完整目录无服务/APK，releases 为空；DemoCode 先前完整目录核查同样未发现服务安装包。检索结果不足以证明安装包从未公开，仅能报告未找到可验证且适配本板 SDK 6.8+ 的公开直链。
+
+官方 [平台使用手册](https://aiui-doc.xf-yun.com/project-2/doc-397/)指向[语雀多模态 Demo 下载](https://www.yuque.com/iflyaiui/zzoolv/xk9rpv)。网页正文经公开 markdown 导出可读，列 TcpDemo_1.4.0、AndroidSocketVideoDemo、串口工具、socket Python/Java demo 等附件；未列 AIUIService/UARTService 升级 APK。尝试获取 TcpDemo_1.4.0 与串口工具附件均返回“登录 · 语雀”的 HTML（非 ZIP），未绕过登录，未声称核查了附件内部文件。官方文档的完整评估板包包含服务 APK，仅说明产品包内容，不能据此保证当前用户控制台的普通 Android 资源下载有适配的完整套件服务包；需以实际下载条目或厂家包验证。没有安装或修改板端。
