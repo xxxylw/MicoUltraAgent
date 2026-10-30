@@ -97,3 +97,10 @@ Flexiv 接口由主任务另行核查，参考 [RDK 2.1 Robot 文档](https://ww
 实际文件 /home/qiruihuang/Downloads/Linux_aiui6.8.0003.0011_abb0f3b1.zip（16,174,106 字节），SHA256=c7d81784c87b39820dacfd34b03f35fc342afbcdf5f790dc8da218801906082d。ZIP 完整性通过，共 69 项；README 明确为 Linux SDK，libs/x64/libaiui.so 的 ELF machine=62（x86-64），libs/x86/libaiui.so 的 machine=3（i386）；不含 ARM 库或 APK。文件未解压到 vendor 或推送板端，未执行示例程序。
 
 ADB 回读当前板端为 LubanCat-4，Android 12、API 32、arm64-v8a。这一 Linux x86/x64 SDK 与板端 Android ARM64 不兼容，不能用于替换当前 AIUIService 内的库或作为服务升级包。它可以作为 Ubuntu 上位机接入讯飞的开发材料，但属于另一条集成路线，不能据此宣称板端升级完成。继续板端方案需要适配 RK3588S 多模态套件、包含 SDK 6.8+ 的 Android AIUIService APK 及配套服务版本说明；普通 Android AAR 同样不是可直接安装的服务包。
+
+
+### 2026-10-30：用户下载的 Android SDK 包核查
+
+Android_aiui6.8.0003.0011_abb0f3b1.zip（14,665,272 字节），SHA256=d8b3476f99affd6f91fe1b9a9177fed616b128a593d17034c7a293059c55acf5；ZIP 完整性通过，共 438 项。包含 AIUI.jar、arm64-v8a（ELF machine=183）与 armeabi-v7a 的 libaiui.so，从两份库均提取到版本 6.8.0003.0011。系统、架构与目标 SDK 主版本匹配，但它仍是集成开发包。
+
+包内没有 APK、AIUIService/UARTService/MMSP 工程或安装脚本；示例为 AIUIChatDemo、AIUISimpleDemo、CppAIUIDemo，Android manifest 的包名为 com.iflytek.aiui.demo.chat，不能当作现有 com.iflytek.aiuiservice 的更新。ChatService 属于示例聊天服务，不是套件 AIUIService。此次未运行示例、替换板端库或修改凭据；SDK 开发材料已齐，仍需适配的服务 APK 或可重建现有服务的源码与构建/签名条件。后续不应再要求用户重复下载普通 Linux/Android SDK，应明确获取多模态套件服务升级包。
