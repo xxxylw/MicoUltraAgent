@@ -59,3 +59,16 @@ Flexiv 接口由主任务另行核查，参考 [RDK 2.1 Robot 文档](https://ww
 这是当前板端默认配置的证据，不证明每次主动 TTS 实际采用的音色。官方聆小糖仅支持极速链路，SDK 6.8+ 且 global.aiui_ver=3 的要求见[链路配置说明](https://aiui-doc.xf-yun.com/project-1/doc-798/)；版本/链路/激活兼容性尚待核实，不能根据 ACK 或合成 error=0 宣称聆小糖切换成功。近期 logcat 未找到可用的实际 vcn 记录，因此未复现并锁定音色不符的唯一原因，未试改 voice_name 别名或自动升级服务。
 
 验证：--check-config 回读新参数正确；现有本地协议集成测试 IntegrationTests.test_tts_parameters 通过，证明参数进入 content.parameters。新参数短句实机返回 synthesis_started/synthesis_ended error=0，控制通道就绪；听感仍待现场确认。未修改板端 APPID、链路、默认音色或固件，机器人保持禁用。
+
+
+### 2026-10-30：板端 SDK 升级准备（等待适配安装包）
+
+用户授权升级板端并验证聆小糖。通过 ADB 回读现有 AIUIService APK，从 arm64-v8a 和 armeabi-v7a 的 libaiui.so 均提取到 SDK 版本 6.6.0001.0046，确认此前历史版本仍在使用；主板 ro.product.model=LubanCat-4，主要 ABI=arm64-v8a。APK 版本分别为 AIUIService 1.1.0.e2afabc4、UARTService 1.27.e2afabc4、ControlService 1.29.e2afabc4、AIUILauncher 1.4.e2afabc4。
+
+升级前备份在 logs/board-upgrade-20261030-172428/：四个服务 APK（含 pm path 记录的安装路径）、/sdcard/AIUI/cfg 与 /sdcard/AIUI/mmsp/cfg。8 个备份文件已生成 SHA256 清单，APK ZIP 完整性校验通过。备份目录权限 0700、文件权限 0600，并由 .gitignore 排除；包含私密配置，不应提交或公开分发。此备份不等同完整设备镜像或应用私有数据备份，尚未验证回退安装。
+
+检查本机 workspace/Applications/Downloads/Documents 与板端 /sdcard 未找到新版 APK。核查官方套件/SDK说明，并下载 [RK3588S 套件手册](https://aiui-doc.xf-yun.com/project-1/doc-817/)公开附件，只含规格书、使用手册、白皮书三个 DOCX，不包含升级软件。官方 [新版套件说明](https://aiui-doc.xf-yun.com/project-1/doc-816/)注明旧版升级 2.5.1 时涉及语义字段不兼容和新 APPID；不能将套件应用版本、APK versionName 与 AIUI SDK 版本混为一谈。
+
+当前缺少厂家为本套件提供的、包含 SDK 6.8+ 的签名服务升级包及兼容说明；若要求迁移应用，还需可用的极速链路 APPID/凭据和聆小糖激活配置。已向用户询问下载链接或本地包路径。本次未执行安装、卸载、板端配置写入或服务重启，未宣称完成升级或完成升级后音色测试。Web/状态与视频接口均 HTTP 200，控制和视频通道 ready。
+
+取得升级包后的验收顺序：核对来源/哈希、包名/签名、ABI、SDK版本、配套服务和回退办法；按厂家流程备份补充数据并安装；配置与云端应用匹配的极速链路；重启回读实际 SDK 和配置；验证握手、ASR终态、人脸/JPEG、TTS与播放起止、stop/覆盖及插话；使用 x5_lingxiaotang_flow、speed=50、volume=30 测试，并结合实际引擎参数或音频参考和现场听感确认音色，不能仅凭合成 error=0 判断成功。
