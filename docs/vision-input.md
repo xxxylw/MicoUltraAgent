@@ -11,7 +11,7 @@
 - 只问检测到几张人脸：也可使用 get_face_observation 的检测元数据，不能把跟踪 ID 解释为姓名或身份。
 - 没有图片或工具不可用：明确无法确认画面，不从旧对话想象当前场景。
 
-公共规则集中在 src/conversation_context.cpp 的 policy_，版本 mico-context-v5；用户人设仍在 agent.system_prompt。图片工具的说明、空对象参数 schema、校验与元数据查询位于 src/tools.cpp。ToolSpec.returns_image 标记由 AgentRuntime 在成功调用后提供本轮图片；诊断结果仍只有元数据。
+公共规则集中在 src/conversation_context.cpp 的 policy_，版本 mico-context-v5；用户人设仍在 agent.system_prompt。图片工具的说明、空对象参数 schema、校验与元数据查询位于 src/tools.cpp。工具 handler 通过注入的 ToolContext.camera_image 获取本轮图片，以 ToolResult.content 返回模型专用多模态内容；ToolResult.result 仅含可记录的元数据。
 
 ## 配置
 

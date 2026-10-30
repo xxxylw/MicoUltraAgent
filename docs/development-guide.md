@@ -312,3 +312,10 @@ Boost、JSON、fmt、spdlog、OpenSSL、zlib、Asio、Eigen、RDK 与 AMR 统一
 
 
 本次 vendor 迁移验证：普通版 CTest 16/16、原生关键回归 5/5 通过；独立 /tmp 目录缺少旧缓存与相邻 SDK 时原生构建成功。CLI 运行包移动目录后在无 LD_LIBRARY_PATH 覆盖下正常运行，未包含业务源码或私密配置。版本/许可证/校验清单随 vendor 提交，机器人控制仍保持禁用。
+
+
+### 2026-10-30：工具注册表去除业务标记
+
+删除 ToolSpec 的 returns_image、ends_conversation、robot_action 和只读专用 read；改为通用 execute 完成回调与 available 能力过滤。工具 handler 通过 ToolContext 调用宿主能力，AgentRuntime 统一处理批次与结果，保留目标确认、告别播报及本轮图片状态的所有权。模型专用多模态内容和诊断 JSON 分开；取消轮次的迟到结果不续接对话，重复完成只交付一次。
+
+验证：普通版增量构建及 CTest 16/16 通过（含完整离线对话回归）；原生版增量构建及 tools、robot_executor、cli_contract、runtime_distribution、web_panel 5/5 通过。新增自定义延后工具单测覆盖注册即可接入、重复完成、取消、无效参数、异常与能力不可用。构建日志没有第三方源码编译，vendor 内容未改动。Web 已加载新原生程序，state 与视频帧接口均 HTTP 200。机器人保持禁用，本次没有实机运动验证；阶段仍沿用阶段四，现场验收项保持待确认。

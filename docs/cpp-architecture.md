@@ -256,7 +256,7 @@ AgentRuntime::Pump 在回答已生成、短句队列为空且最后一次播放�
 
 ## 2026-10-29：改为图片工具按需提供
 
-替换此前自动附图入口：ConversationContext::Begin 只接受文字/参考资料，不再接受 image_data_url；首个模型请求始终无图片。AgentRuntime 在提问时只保存本地快照与可用性，AvailableTools 根据本轮视觉权限过滤 get_camera_image。注册表用 ToolSpec.returns_image 标记该工具，read 函数仅返回元数据；校验和执行成功后才由 AgentRuntime 编码，并为对应 tool_call_id 生成含 text/image_url 的 tool.content 数组。日志只使用元数据结果，不使用该多模态内容。
+替换此前自动附图入口：ConversationContext::Begin 只接受文字/参考资料，不再接受 image_data_url；首个模型请求始终无图片。AgentRuntime 在提问时只保存本地快照与可用性，AvailableTools 根据本轮视觉权限过滤 get_camera_image。注册表的通用 execute handler 经参数校验后调用注入的 camera_image 能力，AgentRuntime 编码本轮图片，以 ToolResult.content 为对应 tool_call_id 返回含 text/image_url 的数组。日志只使用元数据结果，不使用该多模态内容。
 
 同一问题最多添加一个图像块；重复调用返回 already_provided，后续请求仍持有第一次图像结果。Context 的工具文本仍限 64KiB，另单独计数并限制一个图像 Data URI；Finish/Cancel 清理当前交换，历史只有文字。视觉权限只影响后续问题，普通问题不再因开启权限就上传图片。公共 prompt v5 要求聚焦当前请求，仅在确需视觉时调用图片工具，禁止在无关回答补充画面描述。最新操作见 vision-input.md。
 
@@ -269,7 +269,7 @@ AgentRuntime::Pump 在回答已生成、短句队列为空且最后一次播放�
 
 按用户最新范围，RobotExecutor 首版只执行 RDK 已有程序和 AMR 站点导航；不要求导航前机械臂回零，不检查机械臂姿态。两侧运动任务共享唯一许可，准备/执行/停止期间持有；实际速度、任务 busy、连接代次与采样年龄均参与复核。
 
-RobotExecutor 由运行入口创建并注入 AgentRuntime，内部 MotionAdapter 为 SDK 与模拟设备的替换接口；SDK 对象由独立工作线程独占。AgentRuntime 负责目标确认、有效期和会话约束；工具注册表的 robot_action 元数据只描述动作类别，不能直接跳过确认启动设备。查询与工具结果始终标记 simulated/native，不把模拟执行解释为实机动作。
+RobotExecutor 由运行入口创建并注入 AgentRuntime，内部 MotionAdapter 为 SDK 与模拟设备的替换接口；SDK 对象由独立工作线程独占。AgentRuntime 负责目标确认、有效期和会话约束；工具 handler 通过注入的 request_motion 能力提交强类型动作请求，不能直接跳过确认启动设备。查询与工具结果始终标记 simulated/native，不把模拟执行解释为实机动作。
 
 详细步骤、构建、验收及 SDK 限制见 [执行层实施与验收](robot-executor-implementation.md)。
 
@@ -277,3 +277,12 @@ RobotExecutor 由运行入口创建并注入 AgentRuntime，内部 MotionAdapter
 ### 2026-10-30：固定 vendor 依赖
 
 所有第三方库从 vendor/ 的头文件与预编译包取得；根 CMake 不再搜索系统开发包或相邻 SDK 源码。RobotExecutor 的 SDK 接口与线程职责不变，RDK/AMR 的库版本与来源见 vendor/manifest.json。SDK 实现源码不随本项目分发，CMake imported target 保留必要传递依赖，运行库通过相对路径加载。
+
+
+### 2026-10-30：通用工具执行接口
+
+ToolSpec 仅保留名称、描述、参数 schema、validate、execute 和 available；不再包含 returns_image、ends_conversation、robot_action。新增工具通过注册 handler 接入统一的参数校验、预算、结果记录和模型续轮，AgentRuntime 不按工具名称或动作字符串分派。
+
+ToolContext 注入本轮快照、查询提示、图片、结束对话和机器人操作能力；确认状态、播报状态仍由 AgentRuntime 持有。普通新工具直接组合已有能力；需要新的宿主能力时扩展能力接口，不给 ToolSpec 增加业务标记。模型动作申请只生成待确认项，RobotExecutor 仍在宿主收到有效确认后执行。
+
+execute 接受完成回调，必须快速返回；异步 handler 的能力调用及完成均在所属 I/O executor 上执行。批次逐个续接，完成结果通过 post 回到 I/O 循环；每轮生命周期凭据阻止取消后的迟到结果，完成回调最多交付一次。原有整轮超时仍覆盖等待期间。ToolResult.result 为日志安全的 JSON，content 为仅送模型的可选内容；图片不进入诊断日志。

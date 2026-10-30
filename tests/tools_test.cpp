@@ -1,8 +1,20 @@
-#include "micoultra/tools.hpp"
+#include "micoultra/tool_context.hpp"
+#include "micoultra/robot_executor.hpp"
 #include "micoultra/aiui_client.hpp"
 #include <stdexcept>
 using namespace flexiv::micoultra;
 void Check(bool value) { if (!value) throw std::runtime_error("tool assertion failed"); }
+nlohmann::json ExecuteTool(const std::vector<std::string>& enabled, const std::string& name,
+                          const std::string& args, const nlohmann::json& facts) {
+    ToolContext context;
+    context.observed_at = facts.value("observed_at", "");
+    context.snapshot = [facts] { return facts; };
+    context.end_conversation = [] { return nlohmann::json{{"status", "scheduled"}, {"after", "farewell_playback_completed"}}; };
+    context.robot.request_motion = [](MotionKind, const std::string& target) { return nlohmann::json{{"ok", true}, {"data", {{"target", target}}}}; };
+    nlohmann::json result;
+    flexiv::micoultra::ExecuteTool(enabled, name, args, context, [&](ToolResult value) { result = std::move(value.result); });
+    return result;
+}
 int main() {
     const std::vector<std::string> enabled{"get_playback_status"};
     const nlohmann::json facts{{"observed_at", "2026-10-29T00:00:00Z"},
@@ -41,5 +53,38 @@ int main() {
     Check(motion["ok"] == true && motion["data"]["target"] == "demo");
     Check(ExecuteTool({"execute_robot_plan"}, "execute_robot_plan", "{\"target\":\"demo\",\"confirmed\":true}", facts)["error"] == "invalid_arguments");
     Check(ExecuteTool({"navigate_to_station"}, "navigate_to_station", "{\"target\":\"\"}", facts)["error"] == "invalid_arguments");
+
+    // A new deferred tool needs only a registration, with no runtime dispatch changes.
+    ToolCompletion pending;
+    bool current = true;
+    int completions = 0;
+    ToolResult delivered;
+    ToolContext context;
+    context.current = [&] { return current; };
+    const std::vector<ToolSpec> custom{{"custom_deferred", "test", nlohmann::json::object(),
+        [](const auto& args) { return args.is_object() && args.empty(); },
+        [&](const auto&, ToolContext, ToolCompletion complete) { pending = std::move(complete); }, {}}};
+    auto complete = [&](ToolResult value) { ++completions; delivered = std::move(value); };
+    flexiv::micoultra::ExecuteTool({"custom_deferred"}, "custom_deferred", "{}", context, complete, custom);
+    Check(completions == 0 && bool(pending));
+    pending({{{"ok", true}}, nlohmann::json::array({{{"type", "text"}, {"text", "model only"}}})});
+    pending({{{"ok", false}}, {}});
+    Check(completions == 1 && delivered.result["ok"] == true && delivered.content.is_array());
+    Check(delivered.result.dump().find("model only") == std::string::npos);
+    flexiv::micoultra::ExecuteTool({"custom_deferred"}, "custom_deferred", "{}", context, complete, custom);
+    current = false;
+    pending({{{"ok", true}}, {}});
+    Check(completions == 2 && delivered.result["error"] == "tool_cancelled");
+    current = true;
+    flexiv::micoultra::ExecuteTool({"custom_deferred"}, "custom_deferred", "{\"extra\":1}", context, complete, custom);
+    Check(completions == 3 && delivered.result["error"] == "invalid_arguments");
+    auto throwing = custom;
+    throwing[0].execute = [](const auto&, ToolContext, ToolCompletion) { throw std::runtime_error("failure"); };
+    flexiv::micoultra::ExecuteTool({"custom_deferred"}, "custom_deferred", "{}", context, complete, throwing);
+    Check(delivered.result["error"] == "tool_failed");
+    throwing[0].available = [](const auto&) { return false; };
+    Check(AvailableTools({"custom_deferred"}, context, throwing).empty());
+    flexiv::micoultra::ExecuteTool({"custom_deferred"}, "custom_deferred", "{}", context, complete, throwing);
+    Check(delivered.result["error"] == "tool_unavailable");
 
 }

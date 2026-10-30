@@ -82,3 +82,10 @@ taskset -c 8 cmake --build build/default --parallel 1 -- \
 ```
 
 原生版将上述路径替换为 build/native。普通源码错误应直接修复，不能当成环境故障；构建失败后不能拿旧程序的测试结果宣称新代码通过。
+
+
+## 日常增量编译
+
+依赖已随 vendor 提供：RDK、AMR、OpenSSL、zlib 使用预编译库，日常 build 直接链接，不编译这些库的源码。Boost、JSON、fmt、spdlog 等以头文件方式使用，会随受影响的项目编译单元处理，因此修改公共头文件仍可能使多个业务文件重新编译。
+
+修改代码后直接运行 cmake --build build/native --parallel 2（普通版用 build/default）。不必删除 build、重新引导依赖或拉取 SDK。首次构建、编译选项变更或依赖升级会增加工作量；只有后续明确引入源码形式的第三方 CMake target 才涉及第三方源码编译。

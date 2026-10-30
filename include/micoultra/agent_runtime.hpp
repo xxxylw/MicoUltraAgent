@@ -11,6 +11,9 @@
 
 namespace flexiv::micoultra {
 
+struct ToolContext;
+struct ToolResult;
+
 /// Dialogue and sentence playback on the shared I/O executor, never on the web server.
 class AgentRuntime {
   public:
@@ -48,7 +51,15 @@ class AgentRuntime {
     nlohmann::json DeviceSnapshot() const;
     void RequestStep(bool planning);
     void RunTools(const nlohmann::json& calls);
-    std::vector<std::string> AvailableTools() const;
+    std::vector<std::string> AvailableTools();
+    ToolContext MakeToolContext();
+    nlohmann::json ToolFacts();
+    nlohmann::json RequestMotion(MotionKind kind, const std::string& target);
+    ToolResult CameraImage();
+    struct ToolBatch;
+    void RunNextTool(std::shared_ptr<ToolBatch> batch);
+    std::shared_ptr<ToolBatch> tool_batch_;
+    std::shared_ptr<int> tool_lifetime_;
 
 
     boost::asio::io_context& io_;

@@ -1,5 +1,5 @@
 #include "micoultra/agent_runtime.hpp"
-#include "micoultra/tools.hpp"
+#include "micoultra/tool_context.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -85,6 +85,7 @@ void AgentRuntime::Cancel(bool stop_audio) {
         sink_("model.cancelled", {{"turn_id", turn_}, {"text", answer_}});
     }
     context_.Finish(turn_, "", false);
+    tool_lifetime_.reset(); tool_batch_.reset();
     ++turn_;
     waiting_ = generating_ = done_ = greeting_ = false;
     end_after_playback_ = false;
@@ -166,12 +167,14 @@ void AgentRuntime::OnAsr(const AsrResult& event, std::shared_ptr<const ImageFram
 }
 
 void AgentRuntime::StartModel(const std::string& question, bool greeting, std::shared_ptr<const ImageFrame> image, bool robot_reply) {
+    tool_lifetime_.reset(); tool_batch_.reset();
     ++turn_;
     waiting_ = false; wake_timer_.cancel();
     greeting_ = greeting; robot_reply_ = robot_reply;
     if (!robot_reply) last_motion_result_ = nullptr;
     end_after_playback_ = false;
     question_ = question; answer_.clear(); buffer_.clear();
+    tool_lifetime_ = std::make_shared<int>(0);
     generating_ = true; done_ = false;
     Emit("thinking", "model_requested");
     tool_calls_ = steps_ = tool_rounds_ = 0;
@@ -214,16 +217,8 @@ nlohmann::json AgentRuntime::DeviceSnapshot() const {
         {"robot", robot_ ? robot_->Snapshot() : nlohmann::json(nullptr)}, {"last_motion_result", last_motion_result_}};
 }
 
-std::vector<std::string> AgentRuntime::AvailableTools() const {
-    auto enabled = config_.enabled_tools;
-    if (!robot_) {
-        const auto& specs = Tools();
-        enabled.erase(std::remove_if(enabled.begin(), enabled.end(), [&](const auto& name) {
-            return std::any_of(specs.begin(), specs.end(), [&](const auto& t) { return t.name == name && !t.robot_action.empty(); });
-        }), enabled.end());
-    }
-    if (!question_vision_enabled_) enabled.erase(std::remove(enabled.begin(), enabled.end(), "get_camera_image"), enabled.end());
-    return enabled;
+std::vector<std::string> AgentRuntime::AvailableTools() {
+    return flexiv::micoultra::AvailableTools(config_.enabled_tools, MakeToolContext());
 }
 
 void AgentRuntime::RequestStep(bool planning) {
@@ -242,113 +237,149 @@ void AgentRuntime::RequestStep(bool planning) {
     } catch (const std::exception&) { ModelResult(turn, "error", "model_start_failed"); }
 }
 
+nlohmann::json AgentRuntime::ToolFacts() {
+    (void)context_.Continue(turn_, DeviceSnapshot(), exchanges_);
+    auto facts = context_.Snapshot().at("runtime_facts");
+    const auto now = std::chrono::steady_clock::now();
+    facts["face_observation"] = FaceSnapshot(latest_faces_ ? &*latest_faces_ : nullptr,
+        video_connected_, video_epoch_, now);
+    facts["connection_statistics"] = board_.Statistics();
+    facts["camera_image"] = question_image_;
+    facts["robot"] = robot_ ? robot_->Snapshot() : nlohmann::json(nullptr);
+    facts["agent"] = {{"phase", phase_}, {"model_generating", generating_},
+        {"waiting_for_question", waiting_}, {"queued_sentences", queue_.size()},
+        {"speech_submitted", submitted_}, {"turn_id", turn_}, {"model_step", steps_},
+        {"tool_calls_attempted", tool_calls_}, {"tool_call_limit", config_.tool_max_calls},
+        {"tool_rounds", tool_rounds_}, {"tool_round_limit", config_.tool_max_rounds},
+        {"llm_enabled", config_.llm_enabled}, {"model", config_.llm_model},
+        {"uptime_ms", std::chrono::duration_cast<std::chrono::milliseconds>(now - started_).count()}};
+    return facts;
+}
+
+nlohmann::json AgentRuntime::RequestMotion(MotionKind kind, const std::string& target) {
+    nlohmann::json result = {{"ok", true}};
+    const auto snapshot = robot_->Snapshot();
+    const auto action = kind == MotionKind::Plan ? "plan" : "navigation";
+    const auto& targets = snapshot.at(kind == MotionKind::Plan ? "plans" : "stations");
+    if (snapshot.at("motion_reserved").get<bool>()) result = {{"ok", false}, {"error", "motion_busy"}};
+    else if (std::find(targets.begin(), targets.end(), target) == targets.end())
+        result = {{"ok", false}, {"error", "target_not_allowed"}};
+    else if (pending_motion_) result = {{"ok", false}, {"error", "confirmation_already_pending"}};
+    else {
+        MotionRequest request{"mico-" + boost::uuids::to_string(boost::uuids::random_generator()()), target,
+            kind == MotionKind::Plan ? MotionKind::Plan : MotionKind::Navigation,
+            snapshot.at("rdk").at("epoch").get<std::uint64_t>(), snapshot.at("amr").at("epoch").get<std::uint64_t>()};
+        pending_motion_ = PendingMotion{request, epoch_, std::chrono::steady_clock::now() + std::chrono::milliseconds(config_.confirmation_ms)};
+        result["data"] = {{"state", "pending_confirmation"}, {"task_id", request.task_id}, {"target", target},
+            {"kind", action}, {"mode", config_.robot_mode}, {"expires_in_ms", config_.confirmation_ms}, {"confirmation_phrase", "确认执行"}};
+        sink_("robot.confirmation", result.at("data"));
+    }
+    return result;
+}
+
+ToolResult AgentRuntime::CameraImage() {
+    nlohmann::json result = {{"ok", true}, {"data", question_image_}, {"source", "host_runtime"},
+        {"observed_at", ToolFacts().at("observed_at")}};
+    nlohmann::json content;
+    if (question_frame_) {
+        if (!question_image_.value("attached", false)) {
+            const auto& bytes = question_frame_->bytes;
+            std::string encoded(4 * ((bytes.size() + 2) / 3) + 1, '\0');
+            const auto count = EVP_EncodeBlock(reinterpret_cast<unsigned char*>(encoded.data()), bytes.data(), static_cast<int>(bytes.size()));
+            if (count < 0) throw std::runtime_error("image_encoding_failed");
+            encoded.resize(static_cast<std::size_t>(count));
+            question_image_.update({{"attached", true}, {"reason", "tool_requested"}});
+            result["data"] = question_image_;
+            content = nlohmann::json::array({{{"type", "text"}, {"text", result.dump()}},
+                {{"type", "image_url"}, {"image_url", {{"url", "data:image/jpeg;base64," + encoded}}}}});
+            sink_("vision.snapshot", {{"turn_id", turn_}, {"enabled", question_vision_enabled_}, {"image", question_image_}});
+        } else result["data"]["already_provided"] = true;
+    }
+    return {std::move(result), std::move(content)};
+}
+
+ToolContext AgentRuntime::MakeToolContext() {
+    ToolContext context;
+    const std::weak_ptr<int> lifetime = tool_lifetime_;
+    const auto turn = turn_;
+    auto current = [this, lifetime, turn] { return !lifetime.expired() && !stopped_ && turn == turn_ && generating_; };
+    context.current = current;
+    context.observed_at = ToolFacts().at("observed_at").get<std::string>();
+    context.snapshot = [this, current] { return current() ? ToolFacts() : nlohmann::json::object(); };
+    context.before_query = [this, current] {
+        if (!current() || tool_notice_) return;
+        tool_notice_ = true;
+        queue_.push_back("我看看。");
+        sink_("agent.notice", {{"turn_id", turn_}, {"text", "我看看。"}});
+        Pump();
+    };
+    if (question_vision_enabled_) context.camera_image = [this, current] {
+        return current() ? CameraImage() : ToolResult{{{"ok", false}, {"error", "tool_cancelled"}}, {}};
+    };
+    context.end_conversation = [this, current] {
+        if (!current()) return nlohmann::json::object();
+        end_after_playback_ = true; pending_motion_.reset(); watched_task_.clear(); pending_robot_notice_ = nullptr;
+        return nlohmann::json{{"status", "scheduled"}, {"after", "farewell_playback_completed"}};
+    };
+    if (robot_) {
+        context.robot.snapshot = [this, current] { return current() ? robot_->Snapshot() : nlohmann::json::object(); };
+        context.robot.request_motion = [this, current](MotionKind kind, const std::string& target) {
+            return current() ? RequestMotion(kind, target) : nlohmann::json{{"ok", false}, {"error", "tool_cancelled"}};
+        };
+        context.robot.stop = [this, current] {
+            if (!current()) return nlohmann::json{{"ok", false}, {"error", "tool_cancelled"}};
+            pending_motion_.reset(); return robot_->RequestStop();
+        };
+    }
+    return context;
+}
+
+struct AgentRuntime::ToolBatch {
+    std::uint64_t turn;
+    nlohmann::json calls, messages;
+    std::size_t next = 0;
+};
+
 void AgentRuntime::RunTools(const nlohmann::json& calls) {
-    if (!planning_ || tool_rounds_ >= config_.tool_max_rounds) {
+    if (!planning_ || tool_batch_ || tool_rounds_ >= config_.tool_max_rounds) {
         ModelResult(turn_, "error", "tool_round_limit"); return;
     }
     ++tool_rounds_;
-    const bool has_query = std::any_of(calls.begin(), calls.end(), [](const auto& call) {
-        const auto name = call.at("function").at("name").template get<std::string>();
-        const auto& specs = Tools();
-        const auto spec = std::find_if(specs.begin(), specs.end(), [&](const auto& t) { return t.name == name; });
-        return spec == specs.end() || (!spec->ends_conversation &&
-            (spec->robot_action.empty() || spec->robot_action == "status" || spec->robot_action == "plans" || spec->robot_action == "stations"));
-    });
-    if (!tool_notice_ && has_query) {
-        tool_notice_ = true;
-        // User-requested acknowledgement; factual answers still come from the model.
-        queue_.push_back("我看看。");
-        sink_("agent.notice", {{"turn_id", turn_}, {"text", "我看看。"}});
-        const auto turn = turn_;
-        Pump();
-        if (turn != turn_ || !generating_) return;
+    tool_batch_ = std::make_shared<ToolBatch>(ToolBatch{turn_, calls,
+        nlohmann::json::array({{{"role", "assistant"}, {"content", ""}, {"tool_calls", calls}}}), 0});
+    RunNextTool(tool_batch_);
+}
+
+void AgentRuntime::RunNextTool(std::shared_ptr<ToolBatch> batch) {
+    if (stopped_ || !generating_ || batch != tool_batch_ || batch->turn != turn_) return;
+    if (batch->next == batch->calls.size()) {
+        for (const auto& message : batch->messages) exchanges_.push_back(message);
+        tool_batch_.reset();
+        RequestStep(!end_after_playback_ && tool_calls_ < config_.tool_max_calls && tool_rounds_ < config_.tool_max_rounds);
+        return;
     }
-    auto batch = nlohmann::json::array();
-    batch.push_back({{"role", "assistant"}, {"content", ""}, {"tool_calls", calls}});
-    for (const auto& call : calls) {
-        const auto name = call.at("function").at("name").get<std::string>();
-        const auto id = call.at("id").get<std::string>();
-        // These handlers only read local snapshots. Future I/O tools must be asynchronous.
-        (void)context_.Continue(turn_, DeviceSnapshot(), exchanges_);
-        auto facts = context_.Snapshot().at("runtime_facts");
-        const auto now = std::chrono::steady_clock::now();
-        facts["face_observation"] = FaceSnapshot(latest_faces_ ? &*latest_faces_ : nullptr,
-            video_connected_, video_epoch_, now);
-        facts["connection_statistics"] = board_.Statistics();
-        facts["camera_image"] = question_image_;
-        facts["robot"] = robot_ ? robot_->Snapshot() : nlohmann::json(nullptr);
-        facts["agent"] = {{"phase", phase_}, {"model_generating", generating_},
-            {"waiting_for_question", waiting_}, {"queued_sentences", queue_.size()},
-            {"speech_submitted", submitted_}, {"turn_id", turn_}, {"model_step", steps_},
-            {"tool_calls_attempted", tool_calls_}, {"tool_call_limit", config_.tool_max_calls},
-            {"tool_rounds", tool_rounds_}, {"tool_round_limit", config_.tool_max_rounds},
-            {"llm_enabled", config_.llm_enabled}, {"model", config_.llm_model},
-            {"uptime_ms", std::chrono::duration_cast<std::chrono::milliseconds>(now - started_).count()}};
-        auto result = nlohmann::json{{"ok", false}, {"error", "tool_budget_exhausted"},
-            {"source", "host_runtime"}, {"observed_at", facts.at("observed_at")}};
-        if (tool_calls_ < config_.tool_max_calls) {
-            ++tool_calls_;
-            sink_("tool.started", {{"turn_id", turn_}, {"step", steps_}, {"call_id", id}, {"name", name}});
-            result = ExecuteTool(AvailableTools(), name,
-                call.at("function").at("arguments").get<std::string>(), facts);
-        }
-        nlohmann::json content;
-        const auto& tools = Tools();
-        const auto spec = std::find_if(tools.begin(), tools.end(), [&](const auto& tool) { return tool.name == name; });
-        if (result.value("ok", false) && spec != tools.end() && !spec->robot_action.empty()) {
-            const auto& action = spec->robot_action;
-            if (!robot_) result = {{"ok", false}, {"error", "robot_unavailable"}};
-            else if (action == "stop") { pending_motion_.reset(); result = robot_->RequestStop(); }
-            else if (action == "status") {
-                auto status = robot_->Snapshot(); status.erase("plans"); status.erase("stations");
-                result["data"] = status;
-            }
-            else if (action == "plans" || action == "stations") {
-                const auto snapshot = robot_->Snapshot();
-                result["data"] = {{"mode", snapshot.at("mode")}, {"targets", snapshot.at(action)}};
-            } else {
-                const auto snapshot = robot_->Snapshot();
-                const auto target = result.at("data").at("target").get<std::string>();
-                const auto& targets = snapshot.at(action == "plan" ? "plans" : "stations");
-                if (snapshot.at("motion_reserved").get<bool>()) result = {{"ok", false}, {"error", "motion_busy"}};
-                else if (std::find(targets.begin(), targets.end(), target) == targets.end())
-                    result = {{"ok", false}, {"error", "target_not_allowed"}};
-                else if (pending_motion_) result = {{"ok", false}, {"error", "confirmation_already_pending"}};
-                else {
-                    MotionRequest request{"mico-" + boost::uuids::to_string(boost::uuids::random_generator()()), target,
-                        action == "plan" ? MotionKind::Plan : MotionKind::Navigation,
-                        snapshot.at("rdk").at("epoch").get<std::uint64_t>(), snapshot.at("amr").at("epoch").get<std::uint64_t>()};
-                    pending_motion_ = PendingMotion{request, epoch_, std::chrono::steady_clock::now() + std::chrono::milliseconds(config_.confirmation_ms)};
-                    result["data"] = {{"state", "pending_confirmation"}, {"task_id", request.task_id}, {"target", target},
-                        {"kind", action}, {"mode", config_.robot_mode}, {"expires_in_ms", config_.confirmation_ms}, {"confirmation_phrase", "确认执行"}};
-                    sink_("robot.confirmation", result.at("data"));
-                }
-            }
-        }
-        if (result.value("ok", false) && spec != tools.end() && spec->ends_conversation) {
-            end_after_playback_ = true; pending_motion_.reset(); watched_task_.clear(); pending_robot_notice_ = nullptr;
-        }
-        if (result.value("ok", false) && spec != tools.end() && spec->returns_image && question_frame_) {
-            if (!question_image_.value("attached", false)) {
-                const auto& bytes = question_frame_->bytes;
-                std::string encoded(4 * ((bytes.size() + 2) / 3) + 1, '\0');
-                const auto count = EVP_EncodeBlock(reinterpret_cast<unsigned char*>(encoded.data()), bytes.data(), static_cast<int>(bytes.size()));
-                if (count < 0) throw std::runtime_error("image_encoding_failed");
-                encoded.resize(static_cast<std::size_t>(count));
-                question_image_.update({{"attached", true}, {"reason", "tool_requested"}});
-                result["data"] = question_image_;
-                content = nlohmann::json::array({{{"type", "text"}, {"text", result.dump()}},
-                    {{"type", "image_url"}, {"image_url", {{"url", "data:image/jpeg;base64," + encoded}}}}});
-                sink_("vision.snapshot", {{"turn_id", turn_}, {"enabled", question_vision_enabled_}, {"image", question_image_}});
-            } else result["data"]["already_provided"] = true;
-        }
-        // Diagnostics contain metadata only. The image belongs solely to the model's tool message.
-        sink_("tool.result", {{"turn_id", turn_}, {"step", steps_}, {"call_id", id}, {"name", name}, {"result", result}});
-        if (content.is_null()) content = result.dump();
-        batch.push_back({{"role", "tool"}, {"tool_call_id", id}, {"content", content}});
+    const auto& call = batch->calls.at(batch->next);
+    const auto name = call.at("function").at("name").get<std::string>();
+    const auto id = call.at("id").get<std::string>();
+    const std::weak_ptr<int> lifetime = tool_lifetime_;
+    auto complete = [this, executor = io_.get_executor(), lifetime, batch, name, id](ToolResult result) mutable {
+        boost::asio::post(executor, [this, lifetime, batch, name, id, result = std::move(result)]() mutable {
+            if (lifetime.expired() || stopped_ || !generating_ || batch != tool_batch_ || batch->turn != turn_) return;
+            sink_("tool.result", {{"turn_id", turn_}, {"step", steps_}, {"call_id", id}, {"name", name}, {"result", result.result}});
+            auto content = result.content.is_null() ? nlohmann::json(result.result.dump()) : std::move(result.content);
+            batch->messages.push_back({{"role", "tool"}, {"tool_call_id", id}, {"content", std::move(content)}});
+            ++batch->next;
+            RunNextTool(batch);
+        });
+    };
+    auto context = MakeToolContext();
+    if (tool_calls_ >= config_.tool_max_calls) {
+        complete({{{"ok", false}, {"error", "tool_budget_exhausted"}, {"source", "host_runtime"}, {"observed_at", context.observed_at}}, {}});
+        return;
     }
-    for (const auto& message : batch) exchanges_.push_back(message);
-    RequestStep(!end_after_playback_ && tool_calls_ < config_.tool_max_calls && tool_rounds_ < config_.tool_max_rounds);
+    ++tool_calls_;
+    sink_("tool.started", {{"turn_id", turn_}, {"step", steps_}, {"call_id", id}, {"name", name}});
+    ExecuteTool(AvailableTools(), name, call.at("function").at("arguments").get<std::string>(), std::move(context), std::move(complete));
 }
 
 void AgentRuntime::ModelResult(std::uint64_t turn, const std::string& phase, const std::string& text) {
@@ -428,6 +459,7 @@ void AgentRuntime::Split(bool final) {
 }
 
 void AgentRuntime::PlaybackUnknown(const std::string& reason) {
+    tool_lifetime_.reset(); tool_batch_.reset();
     waiting_ = false;
     wake_timer_.cancel();
     context_.Finish(turn_, "", false);

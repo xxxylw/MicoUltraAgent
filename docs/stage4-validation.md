@@ -242,3 +242,10 @@ Web 已重启，实机语音和视频连接正常，预览 1432×1228；模型�
 AgentRuntime 注入可选 RobotExecutor，新增六个机器人工具；动作请求只产生本机会话的待确认对象，用户后续明确 Final 确认后才能提交一次。主机反馈轮次禁用工具，避免模型在确认回复时再次请求执行。直接“停止机器人/停止任务”可在播报中触发机械停止；语音回应使用原有替换播报路径，不因停播回到人工确认。任务终态独立于对话取消，活动会话可播报结果，退出对话后不自行唤醒。
 
 完整范围、RDK/AMR 互锁和验收见 [执行层实施与验收](robot-executor-implementation.md)。原生全套 CTest 14/14 通过（45 个对话用例）；本机 Web 已使用 build-native，robot.mode=disabled。没有发送真实云端测试问题或实体运动命令。
+
+
+### 2026-10-30：工具注册表去除业务标记
+
+删除 ToolSpec 的 returns_image、ends_conversation、robot_action 和只读专用 read；改为通用 execute 完成回调与 available 能力过滤。工具 handler 通过 ToolContext 调用宿主能力，AgentRuntime 统一处理批次与结果，保留目标确认、告别播报及本轮图片状态的所有权。模型专用多模态内容和诊断 JSON 分开；取消轮次的迟到结果不续接对话，重复完成只交付一次。
+
+验证：普通版增量构建及 CTest 16/16 通过（含完整离线对话回归）；原生版增量构建及 tools、robot_executor、cli_contract、runtime_distribution、web_panel 5/5 通过。新增自定义延后工具单测覆盖注册即可接入、重复完成、取消、无效参数、异常与能力不可用。构建日志没有第三方源码编译，vendor 内容未改动。Web 已加载新原生程序，state 与视频帧接口均 HTTP 200。机器人保持禁用，本次没有实机运动验证；阶段仍沿用阶段四，现场验收项保持待确认。
