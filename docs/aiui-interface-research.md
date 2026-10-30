@@ -72,3 +72,12 @@ Flexiv 接口由主任务另行核查，参考 [RDK 2.1 Robot 文档](https://ww
 当前缺少厂家为本套件提供的、包含 SDK 6.8+ 的签名服务升级包及兼容说明；若要求迁移应用，还需可用的极速链路 APPID/凭据和聆小糖激活配置。已向用户询问下载链接或本地包路径。本次未执行安装、卸载、板端配置写入或服务重启，未宣称完成升级或完成升级后音色测试。Web/状态与视频接口均 HTTP 200，控制和视频通道 ready。
 
 取得升级包后的验收顺序：核对来源/哈希、包名/签名、ABI、SDK版本、配套服务和回退办法；按厂家流程备份补充数据并安装；配置与云端应用匹配的极速链路；重启回读实际 SDK 和配置；验证握手、ASR终态、人脸/JPEG、TTS与播放起止、stop/覆盖及插话；使用 x5_lingxiaotang_flow、speed=50、volume=30 测试，并结合实际引擎参数或音频参考和现场听感确认音色，不能仅凭合成 error=0 判断成功。
+
+
+### 2026-10-30：补充公开 SDK 下载渠道
+
+继续检索发现公开 Maven Central 构件 cn.xfyun.aiui:AIUI:6.8.0003.0011；直接请求官方仓库元数据确认 latest/release 均为该版本，更新时间字段为 20260324055418。公开地址：https://repo.maven.apache.org/maven2/cn/xfyun/aiui/AIUI/6.8.0003.0011/AIUI-6.8.0003.0011.aar 。此前“缺少适配套件安装包”的结论不能被理解为“SDK 无公开下载渠道”。
+
+已下载到 logs/board-upgrade-20261030-172428/candidates/AIUI-6.8.0003.0011.aar，9,410,948 字节，SHA256=f205e01e1b21ffce60c29592fc9c3df5e028a185195f2b1d48560b801cd8874e。ZIP 完整性通过，包含 arm64-v8a/armeabi-v7a 的 libaiui.so 与 libvtn_mic1.so，从 arm64 库提取到 SDK 版本 6.8.0003.0011；包内没有 APK。这是 Android 集成用 AAR，不是已适配本套件的 AIUIService/UARTService 升级安装包。
+
+公开示例仓库 https://github.com/IflytekAIUI/DemoCode 的完整递归文件清单中未找到 AIUIService、UARTService 或 APK/AAR；仅发现示例中的旧 libaiui.so。公开二进制分发与完整引擎源码开放应区分，不能根据示例仓库或 Maven 元数据的许可证就推断板端服务及全部引擎源码可用。当前尚未拿到本套件可重建的服务源码/签名或兼容的升级 APK，因此未替换库、重签服务、安装 AAR 或修改板端。SDK 候选包已取得，板端升级和新音色验证仍待服务集成条件满足。
