@@ -11,8 +11,8 @@ TTS 发音人与合成参数通过配置文件的 tts 设置；修改后重启�
 ```json
 "tts": {
   "vcn": "x5_lingxiaotang_flow",
-  "volume": 40,
-  "speed": 60
+  "volume": 30,
+  "speed": 50
 }
 ```
 

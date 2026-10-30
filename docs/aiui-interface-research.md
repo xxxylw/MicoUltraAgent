@@ -50,3 +50,12 @@ Flexiv 接口由主任务另行核查，参考 [RDK 2.1 Robot 文档](https://ww
 
 
 本次短句实机检查：Web 手动播报收到 HTTP 202，随后板端上报 synthesis_started 与 synthesis_ended（error=0）。这证明本次请求成功合成，不证明固件实际采用指定音色或精确执行各参数；聆小糖音色、音量和语速的听感仍待用户确认。Web 控制通道就绪，状态与视频帧 HTTP 200；未修改板端持久配置或执行机器人动作。
+
+
+### 2026-10-30：聆小糖听感核查与参数调整
+
+用户反馈音色不符，vcn 复核为 x5_lingxiaotang_flow 无拼写差异；本机与示例配置改为 speed=50、volume=30，重启 Web 加载，无需编译。只读 ADB 回查 /sdcard/AIUI/cfg/aiui.cfg：tts.engine_type=cloud，tts.voice_name=x4_lingxiaoying_em_v2（聆小樱），tts.play_mode=sdk；global.scene=main，未显式配置 global.aiui_ver=3，audioparams 未指定发音人。APK 版本为 AIUIService 1.1.0.e2afabc4、UARTService 1.27.e2afabc4，不能将 APK 版本当作 SDK 版本；历史 SDK 记录仍为 6.6.0001.0046。
+
+这是当前板端默认配置的证据，不证明每次主动 TTS 实际采用的音色。官方聆小糖仅支持极速链路，SDK 6.8+ 且 global.aiui_ver=3 的要求见[链路配置说明](https://aiui-doc.xf-yun.com/project-1/doc-798/)；版本/链路/激活兼容性尚待核实，不能根据 ACK 或合成 error=0 宣称聆小糖切换成功。近期 logcat 未找到可用的实际 vcn 记录，因此未复现并锁定音色不符的唯一原因，未试改 voice_name 别名或自动升级服务。
+
+验证：--check-config 回读新参数正确；现有本地协议集成测试 IntegrationTests.test_tts_parameters 通过，证明参数进入 content.parameters。新参数短句实机返回 synthesis_started/synthesis_ended error=0，控制通道就绪；听感仍待现场确认。未修改板端 APPID、链路、默认音色或固件，机器人保持禁用。

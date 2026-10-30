@@ -81,7 +81,7 @@
   },
   "tts": {
     "vcn": "x5_lingxiaotang_flow",
-    "volume": 40,
-    "speed": 60
+    "volume": 30,
+    "speed": 50
   }
 }
