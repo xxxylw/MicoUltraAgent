@@ -188,3 +188,7 @@ Web 重启后仍须在确认实际静音时按“确认设备空闲”，再做�
 用户反馈 Web 无画面。连续两次实机检查：AIUIService 持有相机，设备 ACTIVE，两秒内 Frames produced 从 24078 增至 24139；同期间 /frame.jpg 均 HTTP 503（无新鲜图像），faces TCP ready=true 但 faces 数据为空。相机采集正常，TCP 连接状态不等于有图像输出。
 
 静态核查当前 APK 的 AvCae：isMMSPEnable() 仅在 cae_mode=mmsp 或 wakeup_mode=mmsp 时为真；onCameraFrame 在该条件为真时才调用 mmpEngine.writeVideo。Web 视频发送依赖多模态引擎的人脸/画面回调。因此先前 ivw + keep_wake 配置同时关闭了这条多模态图像处理路径，导致 Web 无视频；先前“视频保留”的结论撤回。静态证据结合当前现场现象定位，尚未恢复模式做前后视频复测；也不能据此解释切模式之前的 ASR 故障。本轮只读诊断，未改板端配置或重启服务。
+
+### 2026-11-03：恢复多模态并验证视频
+
+按用户要求，保存当前配置到 logs/asr-diagnosis-20261103/before-restore-mmsp.cfg，仅将 cae_mode 与 wakeup_mode 恢复为原来的 mmsp；其他字段保持不变，写入回读一致后重启板子并恢复 Web。实机 /frame.jpg 返回 HTTP 200、有效 JPEG（73984 字节），faces.frame 返回 1432×1228 图像及 track_id=0、wakeup=true 的人脸元数据，control/faces 均 ready=true。此项前后对照证实纯语音模式导致 Web 视频输出中断，恢复多模态后视频恢复。多模态 ASR、AEC 和完整对话仍待重新验证。
