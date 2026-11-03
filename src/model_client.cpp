@@ -147,6 +147,8 @@ struct ModelClient::Request : std::enable_shared_from_this<Request> {
         if (delta.contains("tool_calls")) {
             if (!tools_enabled || finish_seen || !delta.at("tool_calls").is_array())
                 throw std::runtime_error("unexpected tools");
+            if (!delta.at("tool_calls").empty() && total_text != 0)
+                throw std::runtime_error("mixed text and tools");
             for (const auto& fragment : delta.at("tool_calls")) {
                 if (!fragment.at("index").is_number_integer()) throw std::runtime_error("invalid tool index");
                 const auto index = fragment.at("index").get<int>();
@@ -166,6 +168,7 @@ struct ModelClient::Request : std::enable_shared_from_this<Request> {
         if (delta.contains("content") && !delta.at("content").is_null()) {
             const auto text = delta.at("content").get<std::string>();
             if (finish_seen && !text.empty()) throw std::runtime_error("text after finish");
+            if (!calls.empty() && !text.empty()) throw std::runtime_error("mixed text and tools");
             total_text += text.size();
             if (total_text > 32768) throw std::runtime_error("answer limit");
             if (!text.empty()) handler("delta", text);

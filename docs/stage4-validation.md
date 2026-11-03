@@ -256,3 +256,13 @@ AgentRuntime 注入可选 RobotExecutor，新增六个机器人工具；动作�
 新增 tts.vcn、tts.volume、tts.speed 配置及严格类型/范围校验；AiuiClient::Speak 在每次 start 的 content.parameters 中传入所选参数，自动回复和手动播报共用。示例与本机配置设置聆小糖 x5_lingxiaotang_flow、音量 40、语速 60，修改配置后重启即可，不必重新编译；机器人仍禁用。
 
 验证：原生版增量构建成功，CTest 16/16 通过。新增测试覆盖配置边界/非法输入和真实协议帧中的 parameters 内容；vendor 库没有重新编译。Web 已加载新程序，控制就绪、状态与视频帧 HTTP 200；短句实机合成开始/结束均 error=0。音色是否实际采用及音量/语速听感仍待用户确认：聆小糖的极速链路支持条件见 [接口核查记录](aiui-interface-research.md#2026-10-30tts-发音人与语速参数)。未调整板端 APPID、链路或固件，未执行机器人动作；阶段验收状态不变。
+
+## 2026-11-03：普通回答和工具续答提前提交首句
+
+复现：新增 test_streaming_with_tools_starts_before_model_completion，使用真实 C++ 与本地 TLS/SSE、模拟板端；模型发出“第一句。”后在事件门等待，修改前 1 秒内没有 start，测试失败，模型仍 generating、队列为空。取消按 enabled_tools 全文缓存后，同一用例通过；模型仍未完成时首句已提交，后续句子等待播放结束。该结果证明主机不再等待模型全文，不是现场首声音频延迟的测量。
+
+新增工具结果续轮流式、正文后工具/工具后正文混合拒绝、迟到工具取消测试；保留伪工具标记纠正、轮次取消、串行播放和机器人确认回归。正常工具夹具按新的互斥约定不输出正文，另用专门异常夹具覆盖混合输出。修正测试导入时命令行参数插入位置，使定向用例可正确运行。
+
+本次结果：GCC 11 原生增量构建成功，17 项功能/集成 CTest 全部通过，其中 agent_dialogue 51 个用例通过（53.59 秒），总计 68.35 秒；vendor 未变更，未重复执行已有超时记录的 vendor_integrity。六个定向流式/异常回归亦通过。git diff --check 通过。
+
+Web 已重启加载 build/native-gcc11/micoultra-agent，/api/state HTTP 200 且 alive=true。但当时 control/faces 均 connect_timeout，ADB 设备列表为空，主机未出现此前的板端有线网络接口；未确认本轮实体语音、视频或云端首声延迟。保持重连，需重新接通板端网络后现场体验。重启初始播放状态为 unknown，确认实际静音后可按面板流程确认空闲再唤醒。

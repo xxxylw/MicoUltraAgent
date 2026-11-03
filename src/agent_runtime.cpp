@@ -404,36 +404,31 @@ void AgentRuntime::ModelResult(std::uint64_t turn, const std::string& phase, con
         catch (const std::exception&) { ModelResult(turn, "error", "tool_step_failed"); }
         return;
     }
-    const bool buffered = !greeting_ && !config_.enabled_tools.empty();
-    if (phase == "delta" && buffered) {
+    if (phase == "delta") {
         if (draft_.size() + text.size() > 32768) { ModelResult(turn, "error", "answer_limit"); return; }
         draft_ += text;
-        return;
-    }
-    if (phase == "done" && buffered) {
         if (Structured(draft_)) {
-            if (repaired_) { ModelResult(turn, "error", "unspoken_structured_output"); return; }
-            repaired_ = true;
-            // Never parse model prose into executable calls. Ask once for the proper protocol.
-            exchanges_.push_back({{"role", "system"}, {"content",
-                "The previous output was invalid. Use only native tool_calls for available functions when tools are allowed. "
-                "Never write tool_call, function=, XML, JSON or tool names as a spoken answer. "
-                "When tools are disabled, give a plain-language final answer based on actual results; say when a fact is unavailable."}});
-            sink_("model.repair", {{"turn_id", turn_}, {"reason", "textual_tool_markup"}});
-            RequestStep(planning_);
+            // Withhold malformed output for repair only before any answer was published.
+            if (!answer_.empty()) ModelResult(turn, "error", "unspoken_structured_output");
             return;
         }
-        answer_ = draft_; buffer_ = draft_;
-        Split(true);
-        if (turn != turn_) return;
-        sink_("model.delta", {{"turn_id", turn_}, {"text", answer_}});
-    } else if (phase == "delta") {
-        if (answer_.size() + text.size() > 32768) { Cancel(true); Emit("error", "answer_limit"); return; }
-        if (Structured(buffer_ + text)) { ModelResult(turn, "error", "unspoken_structured_output"); return; }
         answer_ += text; buffer_ += text;
         Split(false);
         if (turn != turn_) return;
         sink_("model.delta", {{"turn_id", turn_}, {"text", text}});
+    }
+    if (phase == "done" && Structured(draft_)) {
+        if (greeting_ || config_.enabled_tools.empty() || repaired_ || !answer_.empty()) {
+            ModelResult(turn, "error", "unspoken_structured_output"); return;
+        }
+        repaired_ = true;
+        exchanges_.push_back({{"role", "system"}, {"content",
+            "The previous output was invalid. Use only native tool_calls for available functions when tools are allowed. "
+            "Never write tool_call, function=, XML, JSON or tool names as a spoken answer. "
+            "When tools are disabled, give a plain-language final answer based on actual results; say when a fact is unavailable."}});
+        sink_("model.repair", {{"turn_id", turn_}, {"reason", "textual_tool_markup"}});
+        RequestStep(planning_);
+        return;
     }
     if (phase == "done") {
         if (Normalize(answer_).empty()) { Cancel(true); Emit("error", "model_empty_answer"); return; }

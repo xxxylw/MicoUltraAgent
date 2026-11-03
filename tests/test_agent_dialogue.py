@@ -14,7 +14,7 @@ import unittest
 EXECUTABLE = str(Path(sys.argv.pop(1)).resolve())
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'web'))
 import server as panel
-sys.argv.append(EXECUTABLE)
+sys.argv.insert(1, EXECUTABLE)
 import test_aiui_integration as wire
 
 
@@ -96,6 +96,8 @@ class ModelHandler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         try:
             self.wfile.write(b': keepalive\r\n\r\n')
+            if mode == 'tools_slow_final' and any(m['role'] == 'tool' for m in value['messages']):
+                mode = 'slow'
             if mode.startswith('tools_') and value.get('tools') and value.get('tool_choice') != 'none':
                 prior = sum(m['role'] == 'tool' for m in value['messages'])
                 def event(delta, reason=None):
@@ -112,7 +114,8 @@ class ModelHandler(http.server.BaseHTTPRequestHandler):
                     event({'content': '再见。需要时叫我。' if mode == 'tools_end' else '请说确认执行。' if mode.startswith('tools_robot') else '查询完成。'})
                     event({}, 'stop')
                 else:
-                    event({'content': '查询前说明不应播报。'})
+                    if mode == 'tools_mixed':
+                        event({'content': '不完整前言'})
                     specs = [('get_device_status' if prior == 0 else 'get_current_time', '{}')]
                     if mode == 'tools_knowledge':
                         specs = [('search_knowledge', json.dumps({'query': 'Mico Ultra 双臂轮式结构'}, ensure_ascii=False))]
@@ -137,6 +140,8 @@ class ModelHandler(http.server.BaseHTTPRequestHandler):
                                               'function': {'name': name[:5], 'arguments': arguments[:1]}}]})
                         event({'tool_calls': [{'index': index, 'function': {
                             'name': name[5:], 'arguments': arguments[1:]}}]})
+                    if mode == 'tools_mixed_after':
+                        event({'content': '工具调用后也不能夹带正文。'})
                     event({}, 'tool_calls')
                 self.wfile.write(b'data: [DONE]\n\n')
                 self.wfile.flush()
@@ -166,6 +171,10 @@ class ModelHandler(http.server.BaseHTTPRequestHandler):
                     self.server.release.wait(3)
                 else:
                     time.sleep(.15)
+            if mode == 'mixed_late':
+                body = {'choices': [{'index': 0, 'delta': {'tool_calls': [{'index': 0, 'id': 'late', 'type': 'function', 'function': {'name': 'get_device_status', 'arguments': '{}'}}]}, 'finish_reason': None}]}
+                self.wfile.write(('data: ' + json.dumps(body) + '\n\n').encode())
+                self.wfile.flush()
             if mode == 'truncated':
                 return
             end = {'choices': [{'delta': {}, 'finish_reason': 'stop', 'index': 0}]}
@@ -713,6 +722,60 @@ class DialogueTests(unittest.TestCase):
         for text in ['你好miko', '你好Michael', 'Hi, MiKo!', 'Hello MICHAEL', '你好米可']:
             self.greet(text)
             self.assertEqual(self.bridge.latest_agent['phase'], 'listening')
+
+    def test_streaming_with_tools_starts_before_model_completion(self):
+        """Enabled tools must not buffer a plain answer until stream completion."""
+        self.enable_tools('slow')
+        self.wait(lambda: self.starts() == ['第一句。'], seconds=1)
+        self.assertFalse(self.bridge.latest_model['done'])
+        self.assertFalse(self.tool_results())
+        self.assertEqual(len(self.http.requests), 1)
+        self.http.release.set()
+        self.wait(lambda: self.bridge.latest_model['done'])
+        self.assertEqual(self.starts(), ['第一句。'])
+        self.board.player(5)
+        self.wait(lambda: self.starts() == ['第一句。', '第二句。'])
+
+    def test_tool_result_answer_streams_before_completion(self):
+        """A tool continuation streams speech while its final answer is still generating."""
+        self.enable_tools('tools_slow_final')
+        self.wait(lambda: len(self.tool_results()) == 1)
+        self.wait(lambda: len(self.http.requests) == 2)
+        self.wait(lambda: self.bridge.latest_agent['playback'] == 'playing')
+        self.assertEqual(self.starts(), ['我看看。'])
+        self.board.player(5)
+        self.wait(lambda: self.starts() == ['我看看。', '第一句。'], seconds=1)
+        self.assertFalse(self.bridge.latest_model['done'])
+        self.http.release.set()
+        self.wait(lambda: self.bridge.latest_model['done'])
+        self.assertEqual(self.starts().count('我看看。'), 1)
+        self.board.player(5)
+        self.wait(lambda: self.starts() == ['我看看。', '第一句。', '第二句。'])
+
+    def test_mixed_text_and_tools_never_execute(self):
+        """A response mixing prose and native calls is rejected before execution."""
+        self.enable_tools('tools_mixed')
+        self.wait(lambda: self.bridge.latest_agent['phase'] == 'error')
+        self.assertEqual(self.bridge.latest_agent['reason'], 'model_invalid_stream')
+        self.assertFalse(self.starts())
+        self.assertFalse(self.tool_results())
+
+    def test_text_after_tool_fragments_is_rejected(self):
+        """Tool arguments remain private when prose follows native call fragments."""
+        self.enable_tools('tools_mixed_after')
+        self.wait(lambda: self.bridge.latest_agent['phase'] == 'error')
+        self.assertEqual(self.bridge.latest_agent['reason'], 'model_invalid_stream')
+        self.assertFalse(self.starts())
+        self.assertFalse(self.tool_results())
+
+    def test_late_tool_call_cancels_streamed_answer(self):
+        """Already spoken text cannot be recalled, but a late call never executes."""
+        self.enable_tools('mixed_late')
+        self.wait(lambda: self.bridge.latest_agent['phase'] == 'error')
+        self.assertEqual(self.bridge.latest_agent['reason'], 'model_invalid_stream')
+        self.assertFalse(self.tool_results())
+        self.assertEqual(self.bridge.latest_agent['queued_sentences'], 0)
+        self.assertTrue(any(c['action'] == 'stop' for c in self.board.commands))
 
     def test_streaming_sentences_are_serial(self):
         """Start the first sentence before model completion, and wait for playback to advance."""
