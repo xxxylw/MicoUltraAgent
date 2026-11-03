@@ -211,3 +211,15 @@ Web 重启后仍须在确认实际静音时按“确认设备空闲”，再做�
 - 结果：Android sample 处理 EVENT_RESULT/sub=iat，经 cnt_id 取出文本，按 text.ws[].cw[].w、ls、pgs/rpl/rg 合并。我们的 C++ 从厂商 TCP 封装的 content.result 读取同样的 text 字段并处理增量替换；两种传输外壳不同。当前日志无 protocol.payload_error，同一解析器在纯语音模式已显示正确ASR，尚无证据说明当前无文本由 C++ 解析错误造成；不因此宣称所有SDK边界格式均覆盖。
 
 结论：sample 未揭示上位机漏发 CMD_START_RECORD 或关键极速参数冲突。优先排查厂商 Service 多模态前端到 CMD_WRITE 的实际音频和分段，而不是继续无依据切换上位机协议或整体套用手机sample。仍不能排除新版Service/算法资源或应用配置的兼容问题。
+
+### 2026-11-03：SDK 内置录音实机对照成功
+
+按用户要求，基于 Android_aiui6.8.0003.0011_abb0f3b1.zip 构建独立临时 Android 诊断程序 com.flexiv.mico.sdkdiagnostic，直接 AIUIAgent.createAgent → CMD_WAKEUP → CMD_START_RECORD，按 EVENT_RESULT/sub=iat/cnt_id 读取结果。使用包内 AIUI.jar、ARM64 libaiui.so 及资源，沿用同一应用凭据；以官方手机 sample 配置为基础，speech.audio_captor=system，SDK 本地VAD启用，TTS play_mode=user。未替换厂商 APK 或 libaiui.so。下载和解包工具仅放 /tmp；诊断源码、签名、含凭据APK和日志仅保存在 logs/sdk-builtin-recorder-20261103/（0700、Git忽略）。
+
+厂商 Service 会拦截 CMD_START_RECORD/STOP_RECORD（22/23）并转换为 MMSPProcess.enableSwitch，故现有TCP通道不能等同直接测试SDK内部录音。初次 force-stop 被守护进程重新拉起，不能作为有效隔离样本；随后临时 disable-user AIUIService、UARTService 和 AIUILauncher，确认 AIUIService/UARTService 进程停止，再重启独立测试。persistent launcher 进程仍存在，但被禁用的厂商录音服务不再被拉起。
+
+有效测试进程 PID2555：17:32:39 内置录音启动，SDK记录 input device USB-Audio - AIUI-USB-MC；云端连接、唤醒、工作态及开始录音回调均到达。用户按提示讲话并回复“我说了”；17:33:14.823 收到 ls=true 的“123123我是米可。”，之后另收到“123123123”“123123”等最终识别。事件原文与摘要见 builtin-recorder-events.txt、builtin-full-private-log.txt、result-summary.json；不能把重复终态日志当作独立语句数量。该库实际版本字符串6.8.0003.0011，SHA256=e8525b471b125d9c5fedd0c6aa9666be022453d8175f1988117a9f57d7552ed0。
+
+测试结束，诊断进程已停止、临时应用卸载成功；三个厂商包全部重新启用并显式启动原服务组件。回读 aiui.cfg 与测试前 restore-mmsp.cfg 逐字段一致，保持 mmsp/mmsp；厂商进程恢复。Web control/faces ready=true，/frame.jpg 200 且为有效 JPEG（78746字节），人脸元数据再次到达。未把内置录音永久替换为产品拾音方式。
+
+结论：同板麦克风、同应用和下载包中的 SDK 可完成真实实时ASR；结合此前板端6.8.0002.0042外部PCM/ivw成功，优先调查厂商多模态音频接入。但独立样本同时改变录音前端、VAD配置和SDK小版本，不能据此完全排除6.8.0002.0042版本差异，也不能宣称多模态根因已修复。后续需核查多模态分句内实际CMD_WRITE、音频有效性、CMD_STOP_WRITE，必要时做同SDK版本的进一步对照。
