@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.request
 
 EXECUTABLE = str(Path(sys.argv.pop(1)).resolve())
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'web'))
@@ -722,6 +723,60 @@ class DialogueTests(unittest.TestCase):
         for text in ['你好miko', '你好Michael', 'Hi, MiKo!', 'Hello MICHAEL', '你好米可']:
             self.greet(text)
             self.assertEqual(self.bridge.latest_agent['phase'], 'listening')
+
+    def test_web_sse_delivers_first_delta_before_model_done(self):
+        """Exercise C++ -> IPC -> HTTP SSE without waiting for the model to finish."""
+        self.enable_tools('slow', submit=False)
+        server = panel.ThreadingHTTPServer(('127.0.0.1', 0), panel.Handler)
+        server.daemon_threads = True
+        server.stopping = False
+        server.bridge = self.bridge
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with urllib.request.urlopen(f'http://127.0.0.1:{server.server_port}/events', timeout=2) as response:
+                self.assertEqual(json.loads(response.readline()[6:])['event'], 'web.snapshot')
+                self.board.say('介绍一下自己')
+                while True:
+                    line = response.readline()
+                    if not line.startswith(b'data: '):
+                        continue
+                    event = json.loads(line[6:])
+                    if event['event'] == 'model.delta':
+                        self.assertEqual(event['text'], '第一句。')
+                        self.assertFalse(self.bridge.latest_model['done'])
+                        break
+        finally:
+            self.http.release.set()
+            server.stopping = True
+            with self.bridge.condition:
+                self.bridge.condition.notify_all()
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
+    def test_request_timing_milestones_are_reported(self):
+        """Log per-request latency milestones without forwarding reasoning text."""
+        previous_lines = len((self.root / 'runtime.jsonl').read_text().splitlines())
+        self.ask()
+        self.wait(lambda: self.bridge.latest_model and self.bridge.latest_model['done'] and
+                  self.bridge.latest_model['turn_id'] == self.bridge.latest_agent['turn_id'])
+        self.wait(lambda: any(e.get('event') == 'model.timing' and e.get('milestone') == 'first_content' and
+                              e.get('turn_id') == self.bridge.latest_agent['turn_id']
+                              for e in (json.loads(line) for line in (self.root / 'runtime.jsonl').read_text().splitlines()[previous_lines:])))
+        events = [json.loads(line) for line in (self.root / 'runtime.jsonl').read_text().splitlines()[previous_lines:]]
+        timing = [e for e in events if e.get('event') == 'model.timing' and e.get('turn_id') == self.bridge.latest_agent['turn_id']]
+        self.assertEqual([e['milestone'] for e in timing], ['headers', 'first_event', 'first_content'])
+        self.assertTrue(all(e['request_ms'] >= 0 and e['step'] == 1 for e in timing))
+
+    def test_explicit_thinking_setting_reaches_model(self):
+        """Forward false to the wire, including greetings and tool continuations."""
+        self.config['llm']['enable_thinking'] = False
+        self.enable_tools('tools_one')
+        self.wait(lambda: self.bridge.latest_model and self.bridge.latest_model['done'] and
+                  self.bridge.latest_model['turn_id'] == self.bridge.latest_agent['turn_id'])
+        self.assertEqual(len(self.http.requests), 2)
+        self.assertTrue(all(r[2].get('enable_thinking') is False for r in self.http.requests))
 
     def test_streaming_with_tools_starts_before_model_completion(self):
         """Enabled tools must not buffer a plain answer until stream completion."""

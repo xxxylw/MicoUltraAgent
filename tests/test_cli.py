@@ -60,6 +60,20 @@ class CliTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2)
             self.assertNotIn('private-secret', result.stdout + result.stderr)
 
+    def test_optional_thinking_setting(self):
+        """Omit provider defaults unless thinking is explicitly configured."""
+        self.assertIsNone(json.loads(self.invoke('--check-config').stdout)['llm']['enable_thinking'])
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'thinking.json'
+            for setting in [True, False]:
+                path.write_text(json.dumps({'llm': {'enable_thinking': setting}}))
+                result = self.invoke('--config', str(path), '--check-config')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout)['llm']['enable_thinking'], setting)
+            for setting in [0, 'false', None]:
+                path.write_text(json.dumps({'llm': {'enable_thinking': setting}}))
+                self.assertEqual(self.invoke('--config', str(path), '--check-config').returncode, 2)
+
     def test_camera_defaults_and_web_image_delivery(self):
         """Vision is opt-in and requires actual local image delivery."""
         defaults = json.loads(self.invoke('--check-config').stdout)

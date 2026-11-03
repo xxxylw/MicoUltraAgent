@@ -35,7 +35,8 @@
     "base_url": "https://YOUR_WORKSPACE.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
     "model": "qwen-plus",
     "api_key": "",
-    "timeout_ms": 60000
+    "timeout_ms": 60000,
+    "enable_thinking": false
   },
   "context": {
     "time_zone": "Asia/Shanghai",

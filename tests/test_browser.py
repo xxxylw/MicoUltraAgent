@@ -92,6 +92,13 @@ async def main():
     return {toggleAbsent:$('vision-enabled')===null,text:$('vision-status').textContent};
   })()""")
   assert vision['toggleAbsent'] and '2×2' in vision['text'],vision
+  await js("handle({event:'agent.state',turn_id:890,phase:'thinking',name:'MICO',enabled:true,model_generating:true});handle({event:'model.delta',turn_id:890,text:'第一句。'});")
+  await asyncio.sleep(.2)
+  streaming=await js("({text:state.messageNodes.get('model/890').querySelector('.bubble').textContent,generating:state.agent.model_generating})")
+  assert streaming=={'text':'第一句。','generating':True},streaming
+  await js("handle({event:'model.delta',turn_id:890,text:'第二句。'});")
+  incremental=await js("state.messageNodes.get('model/890').querySelector('.bubble').textContent")
+  assert incremental=='第一句。第二句。',incremental
   model=await js("""(()=>{
     handle({event:'agent.state',turn_id:901,phase:'thinking',name:'MICO',enabled:true,requires_idle_confirmation:false});
     handle({event:'model.delta',turn_id:901,text:'第一段'});

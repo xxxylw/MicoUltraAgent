@@ -31,6 +31,7 @@ struct Config {
     std::string llm_api_key;
     std::string llm_ca_file;
     int llm_timeout_ms = 60000;
+    std::optional<bool> llm_enable_thinking;
     std::string context_time_zone = "Asia/Shanghai";
     int context_history_turns = 6;
     int context_history_bytes = 32768;

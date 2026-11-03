@@ -396,6 +396,12 @@ void AgentRuntime::RunNextTool(std::shared_ptr<ToolBatch> batch) {
 
 void AgentRuntime::ModelResult(std::uint64_t turn, const std::string& phase, const std::string& text) {
     if (turn != turn_ || !generating_) return;
+    if (phase == "timing") {
+        auto fields = nlohmann::json::parse(text);
+        fields["turn_id"] = turn_; fields["step"] = steps_;
+        sink_("model.timing", std::move(fields));
+        return;
+    }
     if (phase == "error") {
         Cancel(true); Emit("error", text); return;
     }

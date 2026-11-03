@@ -154,7 +154,8 @@ void read_config(const std::string& path, Config& config) {
         }
         if (data.contains("llm")) {
             const auto& value = data.at("llm");
-            require_keys(value, {"enabled", "provider", "base_url", "model", "api_key", "ca_file", "timeout_ms"}, "llm");
+            require_keys(value, {"enabled", "provider", "base_url", "model", "api_key", "ca_file", "timeout_ms", "enable_thinking"}, "llm");
+            if (value.contains("enable_thinking")) config.llm_enable_thinking = value.at("enable_thinking").get<bool>();
             if (value.contains("enabled")) config.llm_enabled = value.at("enabled").get<bool>();
             if (value.contains("provider")) config.llm_provider = value.at("provider").get<std::string>();
             if (value.contains("base_url")) config.llm_base_url = value.at("base_url").get<std::string>();
@@ -316,6 +317,7 @@ nlohmann::json describe(const Config& config) {
             {"agent", {{"name", config.agent_name}, {"wake_aliases", config.wake_aliases}, {"wake_timeout_ms", config.wake_timeout_ms}}},
             {"llm", {{"enabled", config.llm_enabled}, {"provider", config.llm_provider},
                 {"model", config.llm_model}, {"api_key_configured", !config.llm_api_key.empty()},
+                {"enable_thinking", config.llm_enable_thinking ? nlohmann::json(*config.llm_enable_thinking) : nlohmann::json(nullptr)},
                 {"timeout_ms", config.llm_timeout_ms}}}};
 }
 

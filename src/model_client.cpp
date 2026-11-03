@@ -1,6 +1,7 @@
 #include "micoultra/model_client.hpp"
 
 #include <array>
+#include <chrono>
 #include <set>
 #include <stdexcept>
 #include <boost/asio.hpp>
@@ -28,6 +29,13 @@ struct ModelClient::Request : std::enable_shared_from_this<Request> {
     std::string host, port = "443", target, pending, data;
     bool stopped = false, finished = false, finish_seen = false;
     std::size_t total_text = 0, total_wire = 0;
+    const std::chrono::steady_clock::time_point started_at = std::chrono::steady_clock::now();
+    bool event_seen = false, reasoning_seen = false, content_seen = false, tool_seen = false;
+
+    void Timing(const char* milestone) {
+        handler("timing", nlohmann::json{{"milestone", milestone}, {"request_ms",
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started_at).count()}}.dump());
+    }
     nlohmann::json calls = nlohmann::json::array();
     bool tools_enabled = false, tool_finish = false;
 
@@ -52,6 +60,7 @@ struct ModelClient::Request : std::enable_shared_from_this<Request> {
         request.keep_alive(false);
         auto body = nlohmann::json{{"model", config.llm_model}, {"messages", messages},
             {"stream", true}, {"stream_options", {{"include_usage", true}}}};
+        if (config.llm_enable_thinking.has_value()) body["enable_thinking"] = *config.llm_enable_thinking;
         tools_enabled = allow_tools && !tools.empty();
         if (!tools.empty()) body["tools"] = tools;
         body["tool_choice"] = tools_enabled ? "auto" : "none";
@@ -109,6 +118,7 @@ struct ModelClient::Request : std::enable_shared_from_this<Request> {
             if (self->stopped) return;
             if (e) { self->Fail("model_header_failed"); return; }
             if (self->response.get().result_int() != 200) { self->Fail("model_http_" + std::to_string(self->response.get().result_int())); return; }
+            self->Timing("headers");
             const auto content_type = self->response.get()[http::field::content_type];
             if (content_type.find("text/event-stream") == beast::string_view::npos) {
                 self->Fail("model_expected_sse"); return;
@@ -143,6 +153,11 @@ struct ModelClient::Request : std::enable_shared_from_this<Request> {
             throw std::runtime_error("unexpected choices");
         const auto& choice = choices[0];
         const auto& delta = choice.at("delta");
+        if (!event_seen) { event_seen = true; Timing("first_event"); }
+        if (!reasoning_seen && delta.contains("reasoning_content") && delta.at("reasoning_content").is_string() &&
+            !delta.at("reasoning_content").get_ref<const std::string&>().empty()) {
+            reasoning_seen = true; Timing("first_reasoning");
+        }
         if (delta.contains("function_call")) throw std::runtime_error("legacy functions unsupported");
         if (delta.contains("tool_calls")) {
             if (!tools_enabled || finish_seen || !delta.at("tool_calls").is_array())
@@ -155,6 +170,7 @@ struct ModelClient::Request : std::enable_shared_from_this<Request> {
                 if (index < 0 || index >= 8) throw std::runtime_error("tool count limit");
                 while (calls.size() <= static_cast<std::size_t>(index))
                     calls.push_back({{"id", ""}, {"type", "function"}, {"function", {{"name", ""}, {"arguments", ""}}}});
+                if (!tool_seen) { tool_seen = true; Timing("first_tool_fragment"); }
                 auto& call = calls.at(static_cast<std::size_t>(index));
                 if (fragment.contains("type") && fragment.at("type") != "function") throw std::runtime_error("invalid tool type");
                 if (fragment.contains("id")) call["id"] = call.at("id").get<std::string>() + fragment.at("id").get<std::string>();
@@ -171,7 +187,10 @@ struct ModelClient::Request : std::enable_shared_from_this<Request> {
             if (!calls.empty() && !text.empty()) throw std::runtime_error("mixed text and tools");
             total_text += text.size();
             if (total_text > 32768) throw std::runtime_error("answer limit");
-            if (!text.empty()) handler("delta", text);
+            if (!text.empty()) {
+                if (!content_seen) { content_seen = true; Timing("first_content"); }
+                handler("delta", text);
+            }
         }
         if (choice.contains("finish_reason") && !choice.at("finish_reason").is_null()) {
             const auto reason = choice.at("finish_reason").get<std::string>();
