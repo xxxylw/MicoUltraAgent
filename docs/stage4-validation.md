@@ -266,3 +266,11 @@ AgentRuntime 注入可选 RobotExecutor，新增六个机器人工具；动作�
 本次结果：GCC 11 原生增量构建成功，17 项功能/集成 CTest 全部通过，其中 agent_dialogue 51 个用例通过（53.59 秒），总计 68.35 秒；vendor 未变更，未重复执行已有超时记录的 vendor_integrity。六个定向流式/异常回归亦通过。git diff --check 通过。
 
 Web 已重启加载 build/native-gcc11/micoultra-agent，/api/state HTTP 200 且 alive=true。但当时 control/faces 均 connect_timeout，ADB 设备列表为空，主机未出现此前的板端有线网络接口；未确认本轮实体语音、视频或云端首声延迟。保持重连，需重新接通板端网络后现场体验。重启初始播放状态为 unknown，确认实际静音后可按面板流程确认空闲再唤醒。
+
+## 2026-11-03：重连后复用旧气泡导致新播报文字不在底部
+
+用户再次报告有 TTS 但 Web 缺文字。现场最新启动中的 speech.submitted 对应正文在 model.delta/model.done 和 Python 事件日志里均存在。隔离 Chrome 最小复现：旧页面已有 model/3 气泡及后续用户消息；服务重启快照的当前 turn 回到 1，但页面保留 messageNodes；新回复再次使用 turn 3，更新的是旧位置的气泡，底部最后一条仍为新唤醒。断言“最新气泡为正在播报的新回复”失败，输出顺序为 [新回复, 旧后续问题, 新唤醒]。这证明一条具体显示缺陷，不代表所有未显示现象都只有此原因。
+
+修正为每次 web.snapshot 按服务端有界历史重新构建聊天和时间线，清理 DOM 与气泡索引，再恢复当前部分模型文本。最小复现改为 [新唤醒, 新回复]，断言通过。正式浏览器回归新增服务重启 turn 复用、重连恢复半句后继续 delta 追加，均通过；原有聊天布局、取消、转义、完成快照恢复及移动布局通过，JS 异常为 0。只改静态 JS，用户刷新页面加载即可，不重启板端或 Web。
+
+本轮 thinking=true 实机记录：两次“退下吧”都完成 end_conversation，最终 conversation_ended；后续普通话语 ignored_asleep。第一轮 ASR Final 168325ms、首工具分片 170883ms、告别首字 174658ms、TTS 174659ms、播放 BEGIN 174939ms，首声事件延迟 6.614 秒；第二轮对应 191624/192919/194523/194595/194941ms，延迟 3.317 秒。第二轮工具调用于 193013ms 完整执行，续答思考首事件在 193567ms，正文在 194523ms。首声以板端 BEGIN 为证据，非外部声学测量。配置仍为 thinking=true，未再调整模型或退出逻辑。

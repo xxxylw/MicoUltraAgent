@@ -119,6 +119,23 @@ async def main():
   assert layout['userAvatar']=='我' and layout['assistantAvatar']=='M',layout
   await save_screenshot('synthetic-chat-layout.png')
 
+  restarted=await js("""(()=>{
+    handle({event:'agent.state',turn_id:3,phase:'thinking',name:'MICO',enabled:true});
+    handle({event:'model.done',turn_id:3,text:'旧进程回复'});
+    handle({event:'asr.final',epoch:1,session_id:'old-run',stream_id:'old-run',text:'旧进程问题'});
+    handle({event:'web.snapshot',alive:true,connections:{},history:[],agent:{event:'agent.state',turn_id:1,phase:'idle',name:'MICO',enabled:true},model:null});
+    handle({event:'agent.input',kind:'wake',epoch:1,session_id:'new-run',stream_id:'new-run',text:'新进程唤醒',turn_id:2});
+    handle({event:'agent.state',turn_id:3,phase:'thinking',name:'MICO',enabled:true});
+    handle({event:'model.delta',turn_id:3,text:'新进程回复'});
+    return Array.from(document.querySelectorAll('#messages .bubble')).map(n=>n.textContent);
+  })()""")
+  assert restarted==['新进程唤醒','新进程回复'],restarted
+  resynced=await js("""(()=>{
+    handle({event:'web.snapshot',alive:true,connections:{},history:[{event:'agent.input',kind:'question',epoch:1,session_id:'resume',stream_id:'resume',text:'当前问题',turn_id:4}],agent:{event:'agent.state',turn_id:4,phase:'thinking',name:'MICO',enabled:true},model:{turn_id:4,text:'已接收的半句',done:false}});
+    handle({event:'model.delta',turn_id:4,text:'继续生成。'});
+    return Array.from(document.querySelectorAll('#messages .bubble')).map(n=>n.textContent);
+  })()""")
+  assert resynced==['当前问题','已接收的半句继续生成。'],resynced
   restored=await js("""(()=>{
     handle({event:'web.snapshot',alive:true,connections:{control:{event:'board.connection',channel:'control',epoch:99,ready:true}},history:[{event:'model.done',turn_id:903,text:'刷新恢复测试'}],agent:{event:'agent.state',turn_id:903,name:'MICO',phase:'idle',reason:'answer_completed',enabled:true,playback:'idle',requires_idle_confirmation:false},model:{turn_id:903,text:'刷新恢复测试',done:true},server_now_ms:1});
     const node=state.messageNodes.get('model/903');
@@ -147,7 +164,7 @@ async def main():
   mobile=await js('({width:innerWidth,scroll:document.documentElement.scrollWidth})');assert mobile['scroll']<=mobile['width'],mobile
   await save_screenshot('mobile.png')
   assert not errors,errors
-  print(json.dumps({'real_board':real,'camera_status_ui':vision,'synthetic_browser_checks':results,'synthetic_face_overlay':overlay,'speaker_matching':speaker,'streaming_model_ui':model,'chat_bubble_layout':layout,'restored_dialogue':restored,'stale_overlay_cleared':True,'mocked_commands':commands,'disconnect_clears_ui':disconnected,'mobile':mobile,'javascript_exceptions':len(errors)},ensure_ascii=False))
+  print(json.dumps({'real_board':real,'camera_status_ui':vision,'synthetic_browser_checks':results,'synthetic_face_overlay':overlay,'speaker_matching':speaker,'streaming_model_ui':model,'chat_bubble_layout':layout,'restart_bubbles':restarted,'resync_stream':resynced,'restored_dialogue':restored,'stale_overlay_cleared':True,'mocked_commands':commands,'disconnect_clears_ui':disconnected,'mobile':mobile,'javascript_exceptions':len(errors)},ensure_ascii=False))
  async with websockets.connect(browser_url,proxy=None) as browser:
   await browser.send(json.dumps({'id':2,'method':'Target.closeTarget','params':{'targetId':target}}))
   await browser.recv()

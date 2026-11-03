@@ -64,9 +64,16 @@ function showAgent(e){
   controls();
 }
 
+function clearMessages(){
+  $('messages').querySelectorAll('.message').forEach(el=>el.remove());
+  state.messageKeys.clear();state.messageNodes.clear();$('conversation-empty').hidden=false;
+}
+
 function timeline(e,text){const li=document.createElement('li');li.textContent=`${timeLabel(e)}  ${text}`;$('timeline').prepend(li);while($('timeline').children.length>80)$('timeline').lastChild.remove();}
 function handle(e){
   if(e.event==='web.snapshot'){
+    // Rebuild from the authoritative snapshot; turn IDs can repeat after a restart.
+    clearMessages();$('timeline').replaceChildren();
     setWeb(Boolean(e.alive));state.control=false;state.vad=null;state.agent=null;state.modelTurn=null;state.modelText="";
     state.agentName=e.agent?.name||state.agentName;
     for(const connection of Object.values(e.connections))handle(connection);
@@ -226,7 +233,7 @@ $('tts-text').addEventListener('keydown',event=>{
 $('stop').onclick=()=>command('stop');
 $('confirm-idle').onclick=()=>command('confirm_idle');
 document.querySelectorAll('[data-marker]').forEach(button=>button.onclick=()=>command('marker',button.dataset.marker));
-$('clear').onclick=()=>{document.querySelectorAll('.message').forEach(el=>el.remove());state.messageKeys.clear();state.messageNodes.clear();$('conversation-empty').hidden=false;};
+$('clear').onclick=clearMessages;
 function svgElement(name,attrs,text){
   const element=document.createElementNS('http://www.w3.org/2000/svg',name);
   for(const [key,value] of Object.entries(attrs))element.setAttribute(key,value);
