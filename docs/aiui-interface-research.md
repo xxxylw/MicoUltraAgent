@@ -133,3 +133,25 @@ Android_aiui6.8.0003.0011_abb0f3b1.zip（14,665,272 字节），SHA256=d8b3476f9
 已立即恢复原 AIUIService、UARTService、ControlService 和系统 Launcher，恢复四个服务私有数据及 SELinux 标签，重新启动 Launcher。AIUI/cfg 与 AIUI/mmsp/cfg 和升级前快照逐字节一致；四个服务进程均运行，AIUIService 版本 1.1.0.e2afabc4，10.42.0.50:19199 TCP 可连接。真实 ASR/TTS、视频及音色未完成本轮验收，不能把 TCP 可连接等同于整机验收。新增文件已重新纳入 sha256.json；操作结果见 upgrade-commands.log。
 
 下一步需厂家提供与当前系统平台证书兼容的服务包，或说明该包要求的配套系统镜像及官方迁移/回退流程。此前“签名不同可能需要卸载重装”的判断不足：实机确认还存在 android.uid.system 的平台签名限制，不能通过普通卸载重装解决。
+
+### 2026-11-03：厂家 LubanCat 重签包 `(2)` 升级成功
+
+用户提供 Downloads/MICOUltra_Materials 下两个候选并授权尝试升级。通过 REA open_binary 确认 ZIP 身份；`mic4_1.3.0.fcacca0d(1).zip` 的 SHA256 为 `64cd43175051be66b0b51097adc59c3b691a69079be77bfebe5aa13f8c1f8d01`，与先前失败包完全相同，不重复安装。`mic4_1.3.0.fcacca0d(2).zip` 的 SHA256 为 `af6a8fa125964f052649adf906d04c3d9e1e4fd7192006cf21e07a68c197692f`；两个 ZIP CRC 检查均通过。
+
+`(2)` 中 APK 文件名为 Lunbancat/lunbancat，五个 APK 的 META-INF 证书 DER SHA256 均为 `2ce358bbab1a879fb52ac6f04312fa872a019755441b22e9854436c0469690b3`，与本次从设备新拉取的旧 APK 证书一致。此证书比较不是完整离线签名验证；实际安装通过 Android 签名校验。内置 ARM64/ARMv7 libaiui.so 版本为 6.8.0002.0042。Android 二进制 manifest 解析确认真实包名、版本、sharedUserId=android.uid.system；JADX provider 未配置，未声称完成反编译。
+
+USB ADB 最初为空，但网络 ADB `10.42.0.50:5555` 可连接；核对 ro.serialno=f4967f5c66e13427、LubanCat-4、Android 12。升级前停止原 Web 和服务，保存新备份 `logs/board-upgrade-20261103-160710-lubancat2/`：完整 AIUI 目录、五个旧 APK、私有数据和原系统 Launcher；私有 tar 以相对路径创建，主机解析 48 条目通过，APK ZIP 校验通过。初始 87 个文件约 569MB，目录 0700、Git 忽略，后续检查记录已补入 SHA256 清单。
+
+| 组件 | 升级后实际版本 | 更新方式 |
+| --- | --- | --- |
+| AIUIService | 1.3.0.fcacca0d | adb install -r -g，保留数据 |
+| UARTService | 1.27.fcacca0d | adb install -r -g，保留数据 |
+| ControlService | 1.29.fcacca0d | adb install -r -g，保留数据 |
+| AIUILauncher | 1.4.fcacca0d | 普通覆盖被 persistent 系统应用限制拒绝；remount 后替换已备份的 /system/app/AIUILauncher/AIUILauncher.apk，设置 root:root/0644、restorecon，哈希核验后重启 |
+| TcpSampleDemo | 保留旧版 | 新包 targetSdk=21 低于旧版 26，Android 拒绝覆盖；未为可选调试示例卸载或清空数据 |
+
+未运行一键卸载、不删除 /sdcard/AIUI、不刷 Android 系统镜像。重启后四个实际安装 APK 的设备端 SHA256 与 `(2)` 候选逐一匹配；四个服务进程均运行。AIUI/cfg 与 AIUI/mmsp/cfg 在安装后、重启后均和备份逐字节一致。读取正在运行的 AIUIService PID 1563 的 maps，拉取实际映射的 lib/arm64/libaiui.so，确认 SDK 6.8.0002.0042，证据见 running-sdk.json；这次已经是实际运行版本。
+
+Web 已恢复，control/faces 均 ready=true，HTTP 状态及真实 JPEG 均 200。通过现有 Web 手动播报“板端服务升级检查。”，HTTP 202，合成开始/结束均 error=0；板端播放 BEGIN/COMPLETED 记录见本次原生日志。未调用云端大模型或机器人动作，实际听感、ASR、打断及新音色仍需现场验收。
+
+保持原云端登录与链路：global.scene=main，未显式设置 global.aiui_ver，tts.voice_name=x4_lingxiaoying_em_v2、engine_type=cloud、play_mode=sdk。新版 SDK 条件已满足，但尚未配置并验证极速链路或聆小糖激活，不能把安装成功等同于聆小糖已生效。
