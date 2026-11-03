@@ -11,6 +11,7 @@
 
 namespace flexiv::micoultra {
 
+class KnowledgeBase;
 struct ToolContext;
 struct ToolResult;
 
@@ -19,7 +20,7 @@ class AgentRuntime {
   public:
     using Sink = std::function<void(const char*, nlohmann::json)>;
     AgentRuntime(boost::asio::io_context& io, const Config& config, AiuiClient& board,
-                 ModelClient& model, Sink sink, RobotExecutor* robot = nullptr);
+                 ModelClient& model, Sink sink, RobotExecutor* robot = nullptr, KnowledgeBase* knowledge = nullptr);
     /// Accept copied events after dispatcher delivery, not inside a nested dispatch.
     void OnAsr(const AsrResult& event, std::shared_ptr<const ImageFrame> image = {});
     void OnConnection(const ConnectionEvent& event);
@@ -68,6 +69,7 @@ class AgentRuntime {
     ModelClient& model_;
     Sink sink_;
     RobotExecutor* robot_ = nullptr;
+    KnowledgeBase* knowledge_ = nullptr;
     struct PendingMotion {
         MotionRequest request;
         std::uint64_t control_epoch;

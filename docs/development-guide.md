@@ -20,7 +20,7 @@ C++ 阶段一已完成；阶段二客户端代码已实现，离线验证通过�
 | 2 | 常驻 AIUI 通信、ASR 合并、人脸元数据接入 | 已完成，离线与基础实机验收通过 |
 | 3 | 延迟基线、播放语义、AEC 和说话人目标关联 | 进行中：网页联调面板和基础实机链路通过，能力验证未完成 |
 | 4 | 流式 LLM、语音对话和六状态屏幕表情 | 进行中：C++ HTTPS/SSE、唤醒/取消/短句队列与 Web 已实现；真实百炼文本链路已验、只读工具循环已接入；物理播放边界及 RK 待验 |
-| 5 | 本地知识检索 | 待开始 |
+| 5 | 本地知识检索 | 进行中：KnowledgeBase、首批来源资料与 search_knowledge 已实现，验证见追加记录 |
 | 6 | 工具确认、RDK/AMR 互锁执行、头部跟踪 | 进行中：RDK/AMR 首版与确认路径已实现，实机待验；头部待开始 |
 | 7 | 整机语音/表情/跟踪联调、恢复与部署 | 待开始 |
 
@@ -364,3 +364,22 @@ Boost、JSON、fmt、spdlog、OpenSSL、zlib、Asio、Eigen、RDK 与 AMR 统一
 实际文件 /home/qiruihuang/Downloads/Linux_aiui6.8.0003.0011_abb0f3b1.zip（16,174,106 字节），SHA256=c7d81784c87b39820dacfd34b03f35fc342afbcdf5f790dc8da218801906082d。ZIP 完整性通过，共 69 项；README 明确为 Linux SDK，libs/x64/libaiui.so 的 ELF machine=62（x86-64），libs/x86/libaiui.so 的 machine=3（i386）；不含 ARM 库或 APK。文件未解压到 vendor 或推送板端，未执行示例程序。
 
 ADB 回读当前板端为 LubanCat-4，Android 12、API 32、arm64-v8a。这一 Linux x86/x64 SDK 与板端 Android ARM64 不兼容，不能用于替换当前 AIUIService 内的库或作为服务升级包。它可以作为 Ubuntu 上位机接入讯飞的开发材料，但属于另一条集成路线，不能据此宣称板端升级完成。继续板端方案需要适配 RK3588S 多模态套件、包含 SDK 6.8+ 的 Android AIUIService APK 及配套服务版本说明；普通 Android AAR 同样不是可直接安装的服务包。
+
+### 2026-11-02：天气查询工具
+
+新增 get_weather，通过 ToolContext 注入异步 WeatherAPI 查询能力，工具注册表沿用通用回调接口。支持当前天气和今天起 1–3 天预报；位置必须明确，返回供应商位置、时间及日期。Key 仅保存在本地配置，示例留空，配置检查仅显示配置状态。实现及验证说明见 [天气工具](weather-tool.md)。
+
+验证结果：原生构建通过；CTest 17 项中 16 项通过（含 weather、tools、agent_dialogue、web_panel 和 aiui_integration），vendor_integrity 达到原有 20 秒上限；单独执行 tests/test_vendor.py 用时 32.477 秒，3 项全部通过，15751 个依赖文件校验通过。使用新增 C++ HTTPS 实现和本地 Key 查询上海，成功收到当前天气及 2026-11-02 至 11-04 三天预报，未调用大模型或触发实机播报。配置检查确认 Key 不输出。Web 已重启加载新程序，HTTP 200，语音控制与视频连接正常；语音触发天气问答仍待用户现场确认。
+
+
+### 2026-11-02：本地知识库首版
+
+新增独立 KnowledgeBase，运行入口创建并注入 AgentRuntime，通过 ToolContext 提供 search_knowledge。首批 5 个短 Markdown 条目涵盖公司、Enlight、MICO 系列、Mico Ultra 项目结构与官方演示。官方来源及项目负责人确认分开保存，未知整机参数不推断。启动预载索引，独立有界工作线程检索，返回最多 3 段及来源/版本；无命中明确返回，工具结果不提升为 system。说明见 [知识库模块](knowledge-base.md) 与 [来源核查](knowledge-sources.md)。验证结果待完成后追加。
+
+验证结果：本机 GCC 12 多次内部崩溃，固定 CPU/串行/关闭调试信息后仍复现；改用独立 build/native-gcc11（GCC 11 Release，原生 RDK/AMR 选项开启）构建成功，未改 vendor。CTest 排除未变更依赖的 vendor_integrity 后 17/17 通过，包括 knowledge_base、tools、weather、agent_dialogue（含真实本地检索续接模型）、web_panel、aiui_integration 与可搬迁安装包。vendor_integrity 的 20 秒限制及单独通过记录见天气工具追加记录，本次未重复扫描。
+
+新版 Web 已改用 build/native-gcc11/micoultra-agent，HTTP /api/state 为 200、进程存活，语音/视频连接均 ready，启动日志 knowledge.loaded 确认 5 个条目。机器人仍 disabled。未调用云端模型或触发实体动作；真实语音提问后模型是否按需检索、回答是否符合预期仍待现场确认。新增资料、改目录或关键词后需重启。
+
+### 2026-11-03：板端 mic4 升级尝试，签名不兼容后已回退
+
+厂家 mic4_1.3.0.fcacca0d 含 SDK 6.8.0002.0042；实机安装 UARTService 报 INSTALL_FAILED_SHARED_USER_INCOMPATIBLE，与 android.uid.system 平台签名不兼容。已恢复原四个服务及私有数据，配置逐字节核对一致，原 AIUIService 1.1.0.e2afabc4 和控制端口 19199 恢复。此次升级未成功，真实语音/视频仍待现场回归。完整依据及备份路径见接口核查记录。需厂家提供匹配现有系统签名的包或配套系统迁移说明；切换 Windows 不解决本次签名问题。

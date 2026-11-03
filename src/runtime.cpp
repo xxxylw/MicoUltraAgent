@@ -1,4 +1,5 @@
 #include "micoultra/runtime.hpp"
+#include "micoultra/knowledge_base.hpp"
 #include "micoultra/model_client.hpp"
 #include "micoultra/agent_runtime.hpp"
 #include "micoultra/aiui_client.hpp"
@@ -41,6 +42,7 @@ int run(const Options& options) {
     std::unique_ptr<AiuiClient> client;
     std::unique_ptr<ModelClient> model;
     std::unique_ptr<RobotExecutor> robot;
+    std::unique_ptr<KnowledgeBase> knowledge;
     std::unique_ptr<AgentRuntime> agent;
     double max_loop_lag_ms = 0;
     AiuiEventDispatcher dispatcher;
@@ -89,9 +91,13 @@ int run(const Options& options) {
             });
             robot->Start();
         }
+        if (!config.knowledge_directory.empty()) {
+            knowledge = std::make_unique<KnowledgeBase>(config.knowledge_directory);
+            log("knowledge.loaded", {{"documents", knowledge->Size()}});
+        }
         model = std::make_unique<ModelClient>(io, config);
         agent = std::make_unique<AgentRuntime>(io, config, *client, *model,
-            [&](const char* name, nlohmann::json fields) { dispatcher.Dispatch(Diagnostic{name, std::move(fields)}); }, robot.get());
+            [&](const char* name, nlohmann::json fields) { dispatcher.Dispatch(Diagnostic{name, std::move(fields)}); }, robot.get(), knowledge.get());
         dispatcher.Subscribe<AsrResult>([&](const AsrResult& e) {
             const auto image = e.final ? agent->QuestionImage() : nullptr;
             boost::asio::post(io, [&, e, image] { if (!stopping) agent->OnAsr(e, image); });

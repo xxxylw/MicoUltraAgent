@@ -31,7 +31,7 @@ C++20、CMake、Boost.Asio、nlohmann/json、zlib、spdlog，依赖版本由构�
 | AiuiClient | 连接讯飞板，收发 ASR/TTS 与人脸数据，向业务输出类型化事件 | 已实现，实机验收见阶段二记录 |
 | ModelClient | 模型 HTTP/SSE、流式文本，支持超时与取消 | 已实现 HTTPS/OpenAI 兼容流式文本与完整工具调用分片合并 |
 | AgentRuntime | 统一交互流程：上下文、工具调度、动作确认、短句队列、目标选择和表情决策 | 已实现唤醒、轮次、历史、取消、短句队列与播放状态；只读工具循环已实现；正式目标选择/RK 待实现 |
-| KnowledgeBase | 管理本地资料、索引与检索，返回片段和来源 | 待阶段五实现，保留独立模块 |
+| KnowledgeBase | 管理本地资料、索引与检索，返回片段和来源 | 已实现启动预载 Markdown、独立有界工作线程与 search_knowledge |
 | RobotExecutor | RDK 程序与 AMR 站点导航的互斥执行、停止、监控与真实状态 | 已实现模拟路径及原生 Adapter；头部动作仍待后续 |
 | DisplayClient | 向 RK 显示程序发送语义状态、处理重连快照和显示健康 | 待阶段四起实现 |
 
@@ -286,3 +286,8 @@ ToolSpec 仅保留名称、描述、参数 schema、validate、execute 和 avail
 ToolContext 注入本轮快照、查询提示、图片、结束对话和机器人操作能力；确认状态、播报状态仍由 AgentRuntime 持有。普通新工具直接组合已有能力；需要新的宿主能力时扩展能力接口，不给 ToolSpec 增加业务标记。模型动作申请只生成待确认项，RobotExecutor 仍在宿主收到有效确认后执行。
 
 execute 接受完成回调，必须快速返回；异步 handler 的能力调用及完成均在所属 I/O executor 上执行。批次逐个续接，完成结果通过 post 回到 I/O 循环；每轮生命周期凭据阻止取消后的迟到结果，完成回调最多交付一次。原有整轮超时仍覆盖等待期间。ToolResult.result 为日志安全的 JSON，content 为仅送模型的可选内容；图片不进入诊断日志。
+
+
+### 2026-11-02：KnowledgeBase 接入
+
+runtime.cpp 根据 knowledge.directory 创建独立 KnowledgeBase 并注入 AgentRuntime。ToolContext 暴露 search_knowledge 能力；工具 handler 只校验查询并发起检索。Markdown 在启动阶段加载到不可变索引，查询在模块内部单工作线程上执行，通过 post 回共享 I/O executor，再检查轮次有效性。检索结果作为有来源的 tool 数据续接，不提升为 system 指令；不改动 ConversationContext 的历史边界。详见 knowledge-base.md。

@@ -13,6 +13,8 @@ struct ToolContext {
     std::function<nlohmann::json()> snapshot;
     std::function<void()> before_query;
     std::function<ToolResult()> camera_image;
+    std::function<void(const std::string&, ToolCompletion)> search_knowledge;
+    std::function<void(const nlohmann::json&, ToolCompletion)> weather;
     std::function<nlohmann::json()> end_conversation;
     struct {
         std::function<nlohmann::json()> snapshot;

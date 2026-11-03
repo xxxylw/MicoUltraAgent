@@ -37,6 +37,9 @@ struct Config {
     std::vector<std::string> enabled_tools = {"get_device_status", "get_playback_status", "get_current_time",
         "get_face_observation", "get_agent_status", "get_connection_statistics", "get_camera_image", "end_conversation", "get_robot_status", "list_robot_plans",
         "list_navigation_stations", "execute_robot_plan", "navigate_to_station", "stop_robot_task"};
+    std::string knowledge_directory;
+    std::string weather_api_key;
+    int weather_timeout_ms = 10000;
     int tool_max_calls = 3;
     int tool_max_rounds = 2;
     bool vision_enabled = true;

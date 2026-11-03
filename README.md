@@ -174,3 +174,8 @@ MICOUltraAgent/
 已接入 RobotExecutor 和六个机器人工具：状态、程序清单、站点清单、程序执行请求、站点导航请求及停止。动作先询问目标并等待用户明确确认，确认只消费一次；RDK 与 AMR 共享运动许可，准备/运行/停止期间互斥。导航不检查机械臂姿态，只复核任务与实际运动状态。
 
 默认 `robot.mode=disabled`，不连接实机、不暴露机器人工具。先使用 simulated 模式验证；native 需要匹配的 SDK 和实际目标白名单。构建、配置、实施步骤和验收见 [执行层文档](docs/robot-executor-implementation.md)。
+
+
+## 本地产品知识库
+
+已实现独立 KnowledgeBase 和 search_knowledge 工具，首批资料位于 knowledge/。覆盖非夕、Enlight、MICO 系列和本项目 Mico Ultra 双臂轮式结构，保留官方及项目确认来源。配置、更新方法和验证见 [知识库说明](docs/knowledge-base.md)，资料依据见 [来源核查](docs/knowledge-sources.md)。本地检索后只把命中片段送入本轮云端模型上下文。

@@ -21,6 +21,8 @@ add_library(micoultra_core
   src/robot_adapters.cpp
   src/robot_executor.cpp
   src/runtime.cpp
+  src/knowledge_base.cpp
+  src/weather.cpp
   src/tools.cpp
   src/aiui/channel.cpp
   src/aiui/protocol.cpp
@@ -45,6 +47,7 @@ mico_vendor_runtime_path(micoultra-agent)
 
 install(TARGETS micoultra-agent RUNTIME DESTINATION bin)
 install(FILES config/example.json DESTINATION config)
+install(DIRECTORY knowledge/ DESTINATION knowledge)
 install(DIRECTORY vendor/licenses/ DESTINATION share/micoultra/vendor/licenses)
 install(FILES vendor/manifest.json vendor/SHA256SUMS vendor/README.md DESTINATION share/micoultra/vendor)
 foreach(package boost json fmt spdlog openssl zlib asio eigen rdk amr)

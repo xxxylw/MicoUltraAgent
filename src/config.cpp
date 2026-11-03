@@ -51,8 +51,19 @@ void read_config(const std::string& path, Config& config) {
         throw std::invalid_argument("invalid JSON config");
     }
     // Reject unknown keys before reading each config section.
-    require_keys(data, {"board", "video", "timeouts", "logging", "asr", "tts", "agent", "llm", "context", "tools", "vision", "robot"}, "config");
+    require_keys(data, {"board", "video", "timeouts", "logging", "asr", "tts", "agent", "llm", "context", "tools", "vision", "robot", "weather", "knowledge"}, "config");
     try {
+        if (data.contains("knowledge")) {
+            const auto& value = data.at("knowledge");
+            require_keys(value, {"directory"}, "knowledge");
+            if (value.contains("directory")) config.knowledge_directory = value.at("directory").get<std::string>();
+        }
+        if (data.contains("weather")) {
+            const auto& value = data.at("weather");
+            require_keys(value, {"api_key", "timeout_ms"}, "weather");
+            if (value.contains("api_key")) config.weather_api_key = value.at("api_key").get<std::string>();
+            if (value.contains("timeout_ms")) config.weather_timeout_ms = integer(value.at("timeout_ms").dump(), "weather.timeout_ms", 1000, 30000);
+        }
         if (data.contains("robot")) {
             const auto& value = data.at("robot");
             require_keys(value, {"mode", "rdk_sn", "amr_host", "amr_map", "plans", "stations", "poll_ms", "stale_ms", "task_timeout_ms", "confirmation_ms"}, "robot");
@@ -286,7 +297,9 @@ Options parse_options(const std::vector<std::string>& arguments) {
 }
 
 nlohmann::json describe(const Config& config) {
-    return {{"board", {{"host", config.board_host}, {"port", config.board_port}}},
+    return {{"knowledge", {{"directory", config.knowledge_directory}}},
+            {"weather", {{"api_key_configured", !config.weather_api_key.empty()}, {"timeout_ms", config.weather_timeout_ms}}},
+            {"board", {{"host", config.board_host}, {"port", config.board_port}}},
             {"timeouts", {{"connect_ms", config.connect_timeout_ms}, {"ack_ms", config.ack_timeout_ms}}},
             {"video", {{"port", config.video_port}, {"enabled", config.faces_enabled}, {"receive_images", config.receive_images}}},
             {"logging", {{"level", config.log_level}}},

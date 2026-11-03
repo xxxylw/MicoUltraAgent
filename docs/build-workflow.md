@@ -89,3 +89,17 @@ taskset -c 8 cmake --build build/default --parallel 1 -- \
 依赖已随 vendor 提供：RDK、AMR、OpenSSL、zlib 使用预编译库，日常 build 直接链接，不编译这些库的源码。Boost、JSON、fmt、spdlog 等以头文件方式使用，会随受影响的项目编译单元处理，因此修改公共头文件仍可能使多个业务文件重新编译。
 
 修改代码后直接运行 cmake --build build/native --parallel 2（普通版用 build/default）。不必删除 build、重新引导依赖或拉取 SDK。首次构建、编译选项变更或依赖升级会增加工作量；只有后续明确引入源码形式的第三方 CMake target 才涉及第三方源码编译。
+
+### 2026-11-02：知识库版本的本机构建
+
+本机 GCC 12 在多个编译单元末尾持续出现 internal compiler error / Segmentation fault，固定 CPU、串行和关闭调试信息后仍复现。另建 GCC 11 原生构建目录，不覆盖旧产物：
+
+```bash
+cmake -S . -B build/native-gcc11 \
+  -DCMAKE_CXX_COMPILER=/usr/bin/g++-11 -DCMAKE_BUILD_TYPE=Release \
+  -DBUILD_TESTING=ON -DMICO_WITH_RDK=ON -DMICO_WITH_AMR=ON
+cmake --build build/native-gcc11 --parallel 2
+python3 web/server.py --executable build/native-gcc11/micoultra-agent
+```
+
+这不是依赖升级；仍链接同一 vendor 原生 SDK。知识库版 Web 使用上述程序，修改后按该目录增量构建和重启。不要用尚未成功构建的 build/native 旧程序读取新增配置。

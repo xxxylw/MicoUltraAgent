@@ -111,3 +111,25 @@ Android_aiui6.8.0003.0011_abb0f3b1.zip（14,665,272 字节），SHA256=d8b3476f9
 再次按 APK 名称、Android 包名检索公开网页；通过 GitHub API 检查 IflytekAIUI 账户仓库，aiui_framework 完整目录无服务/APK，releases 为空；DemoCode 先前完整目录核查同样未发现服务安装包。检索结果不足以证明安装包从未公开，仅能报告未找到可验证且适配本板 SDK 6.8+ 的公开直链。
 
 官方 [平台使用手册](https://aiui-doc.xf-yun.com/project-2/doc-397/)指向[语雀多模态 Demo 下载](https://www.yuque.com/iflyaiui/zzoolv/xk9rpv)。网页正文经公开 markdown 导出可读，列 TcpDemo_1.4.0、AndroidSocketVideoDemo、串口工具、socket Python/Java demo 等附件；未列 AIUIService/UARTService 升级 APK。尝试获取 TcpDemo_1.4.0 与串口工具附件均返回“登录 · 语雀”的 HTML（非 ZIP），未绕过登录，未声称核查了附件内部文件。官方文档的完整评估板包包含服务 APK，仅说明产品包内容，不能据此保证当前用户控制台的普通 Android 资源下载有适配的完整套件服务包；需以实际下载条目或厂家包验证。没有安装或修改板端。
+
+### 2026-11-03：厂家 mic4 1.3.0 升级包核查
+
+厂家提供 `/home/qiruihuang/Downloads/mic4_1.3.0.fcacca0d.zip`，SHA256 为 `64cd43175051be66b0b51097adc59c3b691a69079be77bfebe5aa13f8c1f8d01`，ZIP CRC 完整性检查通过。包内有 AIUIService 1.3.0、UARTService 1.27（文件名注明 Lubancat4）、ControlService 1.29（文件名注明 mic43588）、AIUILauncher 1.4、TcpSampleDemo 和安装/卸载脚本。AIUIService 的 ARM64 与 ARMv7 libaiui.so 均含版本串 `6.8.0002.0042`，满足极速链路的 SDK 主版本要求；这不是已经实机运行的版本。
+
+已通过公开 Markdown 导出读取[厂家版本说明](https://www.yuque.com/aiui/robot/mvzdvdeh7vxqqhp9)：机器人多模态对应 mic4_1.3.0.fcacca0d 等版本，支持切换声学降噪/语音唤醒模式、极速链路及最高三人；页面前提为 Windows 电脑连接 3588s 调试线。包内另有 Linux shell 脚本，但尚未执行或验证其效果。
+
+新包四个服务 META-INF/CERT.RSA 中证书的 DER SHA256 均为 `2d370c21f5dfd553d2a796314b70925fb38adeef90864c920bbbbb12887d3522`；10 月 30 日旧备份对应四个服务均为 `2ce358bbab1a879fb52ac6f04312fa872a019755441b22e9854436c0469690b3`。这是证书提取比较，并非完整 APK 签名验证；常规覆盖更新可能因签名不同失败，需核对当前包、系统安装位置及迁移方式。
+
+卸载脚本会删除系统服务目录、卸载服务并删除整个 `/sdcard/AIUI`；安装脚本包含 root、remount、写系统目录、删除 `/data/app_version` 和重启，未提供保留配置的完整迁移保证。不能直接执行一键卸载；先补充当前备份及回退检查，保留加密登录、AIUI/mmsp 配置并确认资源兼容。新 ZIP 的 AIUI 目录没有现有登录配置；音色激活与云端应用匹配仍须验证。SDK 达到 6.8 不等于聆小糖或 speed 已实机生效。
+
+结论：此前缺失的套件服务升级包已取得，具备进入升级准备的材料；实际升级前仍需核对当前板端安装状态、处理签名迁移、确认云端极速链路与音色授权。尚未安装、卸载、写板端配置或重启设备。REA 已确认 ZIP 身份；APK 声明分析受缺少 JADX provider 限制，未宣称完成 manifest 或完整签名校验。
+
+### 2026-11-03：实机尝试升级与回退
+
+用户授权使用厂家 mic4 ZIP 升级。USB ADB 序列号 f4967f5c66e13427，Android 12 LubanCat-4；adb root 与 remount 成功。先保存完整 /sdcard/AIUI、四个 APK、设备信息，额外保存服务私有数据和系统 Launcher，目录 logs/board-backup-20261103-110841/，由 Git 忽略。私有 tar 原始流含六条 Android tar 提示，已去除提示生成 private-data-clean.tar，主机解析确认 47 条目；恢复普通文件/目录，Android 管理的 lib 链接不覆盖。
+
+逐项卸载旧核心服务后，安装新 UARTService 被 Android 拒绝：`INSTALL_FAILED_SHARED_USER_INCOMPATIBLE: Package com.iflytek.aiui.devboard.uartservice has no signatures that match those in shared user android.uid.system`。这不是 Linux 脚本或 USB 问题；使用 Windows BAT 同样不能绕过 Android shared UID 签名要求。未绕过系统签名校验、未刷系统镜像。新包资源及新 SDK 未部署。
+
+已立即恢复原 AIUIService、UARTService、ControlService 和系统 Launcher，恢复四个服务私有数据及 SELinux 标签，重新启动 Launcher。AIUI/cfg 与 AIUI/mmsp/cfg 和升级前快照逐字节一致；四个服务进程均运行，AIUIService 版本 1.1.0.e2afabc4，10.42.0.50:19199 TCP 可连接。真实 ASR/TTS、视频及音色未完成本轮验收，不能把 TCP 可连接等同于整机验收。新增文件已重新纳入 sha256.json；操作结果见 upgrade-commands.log。
+
+下一步需厂家提供与当前系统平台证书兼容的服务包，或说明该包要求的配套系统镜像及官方迁移/回退流程。此前“签名不同可能需要卸载重装”的判断不足：实机确认还存在 android.uid.system 的平台签名限制，不能通过普通卸载重装解决。

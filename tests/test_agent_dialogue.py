@@ -108,12 +108,14 @@ class ModelHandler(http.server.BaseHTTPRequestHandler):
                     time.sleep(.45)
                 if mode == 'tools_stall' or (mode == 'tools_vision' and prior == 0):
                     self.server.release.wait(3)
-                if mode in ('tools_one', 'tools_end', 'tools_end_invalid', 'tools_robot_plan', 'tools_robot_navigation', 'tools_robot_invalid', 'tools_robot_batch') and prior >= 1:
+                if mode in ('tools_one', 'tools_knowledge', 'tools_end', 'tools_end_invalid', 'tools_robot_plan', 'tools_robot_navigation', 'tools_robot_invalid', 'tools_robot_batch') and prior >= 1:
                     event({'content': '再见。需要时叫我。' if mode == 'tools_end' else '请说确认执行。' if mode.startswith('tools_robot') else '查询完成。'})
                     event({}, 'stop')
                 else:
                     event({'content': '查询前说明不应播报。'})
                     specs = [('get_device_status' if prior == 0 else 'get_current_time', '{}')]
+                    if mode == 'tools_knowledge':
+                        specs = [('search_knowledge', json.dumps({'query': 'Mico Ultra 双臂轮式结构'}, ensure_ascii=False))]
                     if mode.startswith('tools_robot'):
                         specs = [('navigate_to_station' if mode == 'tools_robot_navigation' else 'execute_robot_plan', '{"target":"demo","confirmed":true}' if mode == 'tools_robot_invalid' else '{"target":"demo"}')]
                         if mode == 'tools_robot_batch': specs.append(('navigate_to_station', '{"target":"demo"}'))
@@ -267,6 +269,9 @@ class DialogueTests(unittest.TestCase):
         self.config['tools'] = {'enabled': ['get_device_status', 'get_playback_status', 'get_current_time',
                                            'get_face_observation', 'get_agent_status', 'get_connection_statistics', 'get_camera_image', 'end_conversation'],
                                 'max_calls_per_turn': budget}
+        if mode == 'tools_knowledge':
+            self.config['knowledge'] = {'directory': str(Path(__file__).resolve().parents[1] / 'knowledge')}
+            self.config['tools']['enabled'].append('search_knowledge')
         if mode.startswith('tools_robot'):
             self.config['robot'] = {'mode': 'simulated', 'plans': ['demo'], 'stations': ['demo'], 'poll_ms': 20, 'stale_ms': 500, 'confirmation_ms': 1000}
             self.config['agent']['wake_timeout_ms'] = 4000
@@ -608,6 +613,21 @@ class DialogueTests(unittest.TestCase):
         self.wait(lambda: self.bridge.latest_agent['playback'] == 'playing')
         self.board.player(5)
         self.wait(lambda: self.bridge.latest_agent['reason'] == 'answer_completed')
+
+    def test_local_knowledge_tool(self):
+        """A real local search becomes a sourced tool message for the next model request."""
+        self.enable_tools('tools_knowledge')
+        self.wait(lambda: len(self.http.requests) == 2)
+        messages = self.http.requests[-1][2]['messages']
+        results = [json.loads(m['content']) for m in messages if m['role'] == 'tool']
+        self.assertEqual(len(results), 1)
+        self.assertTrue(results[0]['ok'])
+        hits = results[0]['data']['passages']
+        self.assertEqual(hits[0]['authority'], 'project')
+        self.assertIn('两只 Enlight', hits[0]['text'])
+        self.assertTrue(all('source' in hit and 'revision' in hit for hit in hits))
+        system = '\n'.join(m['content'] for m in messages if m['role'] == 'system')
+        self.assertNotIn('两只 Enlight', system)
 
     def test_current_observable_status_tools(self):
         """Query copied face metadata, current agent state and real protocol counters."""

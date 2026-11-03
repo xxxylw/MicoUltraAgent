@@ -1,5 +1,7 @@
 #include "micoultra/agent_runtime.hpp"
 #include "micoultra/tool_context.hpp"
+#include "weather.hpp"
+#include "micoultra/knowledge_base.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -53,8 +55,8 @@ std::string Normalize(std::string text) {
 }
 
 AgentRuntime::AgentRuntime(boost::asio::io_context& io, const Config& config, AiuiClient& board,
-                           ModelClient& model, Sink sink, RobotExecutor* robot)
-    : io_(io), config_(config), board_(board), model_(model), sink_(std::move(sink)), robot_(robot),
+                           ModelClient& model, Sink sink, RobotExecutor* robot, KnowledgeBase* knowledge)
+    : io_(io), config_(config), board_(board), model_(model), sink_(std::move(sink)), robot_(robot), knowledge_(knowledge),
       wake_timer_(io), playback_timer_(io), turn_timer_(io), context_(config) {}
 
 bool AgentRuntime::Wake(const std::string& text) const {
@@ -304,6 +306,16 @@ ToolContext AgentRuntime::MakeToolContext() {
     const auto turn = turn_;
     auto current = [this, lifetime, turn] { return !lifetime.expired() && !stopped_ && turn == turn_ && generating_; };
     context.current = current;
+    if (knowledge_ && knowledge_->Size()) {
+        context.search_knowledge = [this, current](const std::string& query, ToolCompletion complete) {
+            knowledge_->SearchAsync(io_, query, current, std::move(complete));
+        };
+    }
+    if (!config_.weather_api_key.empty()) {
+        context.weather = [io = &io_, config = config_, current](const auto& args, ToolCompletion complete) {
+            QueryWeather(*io, config, args, current, std::move(complete));
+        };
+    }
     context.observed_at = ToolFacts().at("observed_at").get<std::string>();
     context.snapshot = [this, current] { return current() ? ToolFacts() : nlohmann::json::object(); };
     context.before_query = [this, current] {
