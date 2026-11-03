@@ -247,3 +247,7 @@ Web 重启后仍须在确认实际静音时按“确认设备空闲”，再做�
 用户确认已讲话但Web无文字。核查该次重启后的运行日志：收到12条VAD（6组status1/3，face_id均-1），ASR Partial/Final均0，protocol.payload_error为0，未见SDK EVENT_ERROR；最新人脸track_id=0、wakeup=true。已观察SDK唤醒及工作态事件。证据为 logs/aiui-ver2-20261103-182719/after-user-speech.json。
 
 仅把aiui_ver从3改为2未恢复多模态识别；不能将此前问题仅归因于aiui_ver=3，也不能据此排除新应用其他配置、前端资源或服务兼容问题。按用户最近指定保持版本2，未擅自恢复3，未改变其他字段。多模态ASR仍未修复。
+
+### 2026-11-03：用户再次重启后多模态复测
+
+用户自行重启后复测。只读回查配置仍为aiui_ver=2、scene=main_box、cae_mode/wakeup_mode=mmsp；Web已自动重连，control/faces ready，真实JPEG200。用户按提示讲话并反馈Web无文字，日志仍有face_id=-1的VAD、人脸track_id=0/wakeup=true，无ASR结果。重启未恢复识别。本轮未修改配置或重启服务，证据与私密配置回读保存在 logs/multimodal-reboot-20261103-183644/，confirmed-result.json记录现场反馈。
