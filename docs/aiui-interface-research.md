@@ -155,3 +155,15 @@ USB ADB 最初为空，但网络 ADB `10.42.0.50:5555` 可连接；核对 ro.ser
 Web 已恢复，control/faces 均 ready=true，HTTP 状态及真实 JPEG 均 200。通过现有 Web 手动播报“板端服务升级检查。”，HTTP 202，合成开始/结束均 error=0；板端播放 BEGIN/COMPLETED 记录见本次原生日志。未调用云端大模型或机器人动作，实际听感、ASR、打断及新音色仍需现场验收。
 
 保持原云端登录与链路：global.scene=main，未显式设置 global.aiui_ver，tts.voice_name=x4_lingxiaoying_em_v2、engine_type=cloud、play_mode=sdk。新版 SDK 条件已满足，但尚未配置并验证极速链路或聆小糖激活，不能把安装成功等同于聆小糖已生效。
+
+### 2026-11-03：自有应用极速链路接入及音量调整
+
+用户提供 AIUI 应用凭据并要求继续配置。凭据仅保存在 Git 忽略的 logs/aiui-speed-login.json（0600）和目标板配置，不在文档/日志摘要中回显。切换前再次保存 AIUI/MMSP 配置，备份为 logs/speed-link-20261103-163235/，目录 0700。
+
+按官方配置格式将 login 整体替换为 appid/key/api_secret，不与旧 encrypt_login 混配；global.scene=main_box、global.aiui_ver="3"，header.prot_interact_mode=oneshot，tts.voice_name 与 tts.vcn 均指定 x5_lingxiaotang_flow，其余硬件、录音与多模态设置保留。写入哈希核验后重启，回读字段与预期一致。
+
+Web 已恢复语音/视频连接。测试文本“你好，我是米可。这是聆小糖音色测试。”提交至播放 BEGIN 551ms，合成开始/结束均 error=0，并收到播放完成事件；本次验证使用新应用配置和极速链路，未请求百炼大模型或机器人动作。用户确认听到声音，但不能确认音色变化，反馈声音偏大；因此不宣称聆小糖音色已通过听感验收。
+
+本地主机配置此前无 tts 段，实际使用默认 speed=50、volume=50 且未显式传 vcn。根据用户反馈，新设 tts.vcn=x5_lingxiaotang_flow、tts.volume=20，speed 保持 50；重启 Web 后 --check-config 核对一致。第二次测试“我把声音调小了，现在这个音量合适吗？”合成起止均 error=0，提交至播放开始约 655ms。音量舒适度、音色身份、ASR/打断及连续对话待用户现场确认。thinking 配置未改。
+
+官方依据：[极速链路配置](https://aiui-doc.xf-yun.com/project-1/doc-798/)、[通用登录配置](https://aiui-doc.xf-yun.com/project-1/doc-13/)、[发音人及激活说明](https://aiui-doc.xf-yun.com/project-1/doc-93/)。当前测试环境为 main_box，后续是否切 main 需与平台发布状态匹配，不能直接覆盖。
