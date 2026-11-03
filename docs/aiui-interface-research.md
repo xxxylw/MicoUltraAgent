@@ -200,3 +200,14 @@ Web 重启后仍须在确认实际静音时按“确认设备空闲”，再做�
 只读监听独立诊断音频口，不改配置、不保存原始录音：9080 在20秒窗口返回667帧 channel=0/status=0，PCM峰值68，无该通道VAD边界；9070另一个5秒窗口返回原始channel=100的251帧及VTN channel=-1的158帧，原始八路峰值为3455/3341/2851/2816/3424/3408/7/7。两窗口并非同步采样，用户回复的测试讲话时刻与音频窗口不能严格对齐，不应据此断言说话时多模态输出始终静音。
 
 结合前次同一新版SDK下外部PCM识别成功、ivw模式真实识别成功，故障集中于多模态音频处理到SDK输入的路径；尚不能区分新版Service/算法资源回归、硬件通道适配或新应用/极速参数组合。没有进行旧版Service或旧应用配置的受控A/B，不能宣称SDK升级是已证实根因。板端保持多模态，Web视频正常；下一步需受控单变量对照或厂商核查实际输入/输出通道。
+
+### 2026-11-03：对照应用 SDK 6.8.0003.0011 官方 sample
+
+按用户要求读取 Downloads/Android_aiui6.8.0003.0011_abb0f3b1.zip，选取 AIUISimpleDemo、CppAIUIDemo 与 assets/cfg/aiui_phone.cfg，在 Git 忽略的 logs/sdk-sample-review-20261103/ 做只读对照。未安装 APK、替换 SDK 或覆盖板端配置。该下载包版本 6.8.0003.0011 与实际运行的 6.8.0002.0042 不同。
+
+- 初始化：sample 配置 scene=main_box、aiui_ver=3、speech.interact_mode=continuous、header.prot_interact_mode=oneshot，与当前关键配置一致。CppAIUIDemo 配置注释明确 header 协议模式与 speech 交互模式无关联，因此不能把这两个值并存当作错误。
+- 音频入口：Android RapidInteractDemoActivity2 在 startVoiceNlp 中先唤醒，再 CMD_START_RECORD 使用内部录音。板端 Service 则由 ALSA/多模态前端采集并 CMD_WRITE 外部音频；speech.audio_captor=none 和 SDK vad_enable=0 本身不证明错误，前提是前端正确提供音频及分句边界。不能直接移植手机录音配置覆盖硬件配置。
+- 外部写入：CppAIUIDemo/src/demo.cpp 的 writeAudioFromLocal 使用 CMD_WRITE/data_type=audio，1280字节对应40ms，结束 CMD_STOP_WRITE。先前硬件诊断采用1600字节/50ms、同样的唤醒/写入/停止时序，并成功返回固定样本 ASR，与该协议一致。厂商 MMSPProcess 的静态实现也在前端VAD段内发送 CMD_WRITE、结束发 CMD_STOP_WRITE；实际多模态是否进入这些分支仍待动态确认。
+- 结果：Android sample 处理 EVENT_RESULT/sub=iat，经 cnt_id 取出文本，按 text.ws[].cw[].w、ls、pgs/rpl/rg 合并。我们的 C++ 从厂商 TCP 封装的 content.result 读取同样的 text 字段并处理增量替换；两种传输外壳不同。当前日志无 protocol.payload_error，同一解析器在纯语音模式已显示正确ASR，尚无证据说明当前无文本由 C++ 解析错误造成；不因此宣称所有SDK边界格式均覆盖。
+
+结论：sample 未揭示上位机漏发 CMD_START_RECORD 或关键极速参数冲突。优先排查厂商 Service 多模态前端到 CMD_WRITE 的实际音频和分段，而不是继续无依据切换上位机协议或整体套用手机sample。仍不能排除新版Service/算法资源或应用配置的兼容问题。
