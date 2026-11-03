@@ -177,8 +177,14 @@ Web 已恢复语音/视频连接。测试文本“你好，我是米可。这是
 1. 单一 TCP 探针发送官方 CMD_WAKEUP=7，观察到 EVENT_WAKEUP=4、EVENT_STATE=3/arg1=3，现场用户说“123”仍未收到 IAT。探针约30秒，随后恢复 Web。
 2. 从厂家 factory_test 的 16k/16bit/8ch 固定样本抽取能量最高的第4路，使用 CMD_WRITE=2 分片写入单声道、CMD_STOP_WRITE=3 结束，收到预期“你叫什么名字？”的 sub=iat（ls=true），并有服务端连接和语义结果；总计199个 ACK。说明当前应用和极速云端 ASR 可工作，故障范围缩小为真实拾音到 SDK 写入路径。不是用模拟模型替代硬件测试。
 3. 静态核查 `(2)` AIUIService APK（SHA256=d37f80a1f3ffff6c7b89ff05c599bc155be722da8b5f3d440bd90d5e5b75ef28）。REA 的 JADX provider 未配置，使用官方下载的 JADX 1.5.6 CLI 在 /tmp 只读分析 DEX；全量反编译报告9处错误，再用 simple 模式核对 MMSPProcess。该类根据 mCaeMode 选择 MMSP 或 VTN 音频，另有 mAudioEnable/mIsWakeUp 门控；语音通道-1与原 mmsp 模式门控组合不一致。不得把不完整反编译伪代码当作完整源码。
-4. 备份 before-voice-mode.cfg 后，仅改 mmsp.cae_mode=ivw、mmsp.wakeup_mode=keep_wake 并重启。用户再次说话，真实日志出现 Final“123123”“123123”“你好你好。”，均 final_reason=board_ls；用户明确确认“ASR文字出现了”。回读配置和语音/视频连接均正常。由固定样本与现场前后对照共同确认拾音/门控路径恢复。
+4. 备份 before-voice-mode.cfg 后，仅改 mmsp.cae_mode=ivw、mmsp.wakeup_mode=keep_wake 并重启。用户再次说话，真实日志出现 Final“123123”“123123”“你好你好。”，均 final_reason=board_ls；用户明确确认“ASR文字出现了”。回读配置及 control/faces TCP 连接正常，但当时未验证新鲜视频帧；连接成功不代表视频可用。由固定样本与现场前后对照确认语音路径恢复，多模态故障的具体原因尚未定位。
 
-最终保留语音拾音与 SDK 持续唤醒配置，由上位机原有“你好米可”等规则决定是否进入模型对话；不是移除上位机唤醒。视频保留，但当前 VAD 不用于证明多人说话人与人脸关联已通过。极速链路、应用凭据、聆小糖、音量20和 thinking=true 均保留；没有改 C++ ASR 解析、声卡、通道映射或SDK。
+最终保留语音拾音与 SDK 持续唤醒配置，由上位机原有“你好米可”等规则决定是否进入模型对话；不是移除上位机唤醒。后续核查确认该配置会停掉 Web 所依赖的多模态视频输出，不能宣称视频保留；当前 VAD 不用于证明多人说话人与人脸关联已通过。极速链路、应用凭据、聆小糖、音量20和 thinking=true 均保留；没有改 C++ ASR 解析、声卡、通道映射或SDK。
 
 Web 重启后仍须在确认实际静音时按“确认设备空闲”，再做语音对话；本次只验证拾音与ASR恢复，AEC、插话、多人与完整对话回归仍需现场。
+
+### 2026-11-03：纯语音配置导致 Web 无视频
+
+用户反馈 Web 无画面。连续两次实机检查：AIUIService 持有相机，设备 ACTIVE，两秒内 Frames produced 从 24078 增至 24139；同期间 /frame.jpg 均 HTTP 503（无新鲜图像），faces TCP ready=true 但 faces 数据为空。相机采集正常，TCP 连接状态不等于有图像输出。
+
+静态核查当前 APK 的 AvCae：isMMSPEnable() 仅在 cae_mode=mmsp 或 wakeup_mode=mmsp 时为真；onCameraFrame 在该条件为真时才调用 mmpEngine.writeVideo。Web 视频发送依赖多模态引擎的人脸/画面回调。因此先前 ivw + keep_wake 配置同时关闭了这条多模态图像处理路径，导致 Web 无视频；先前“视频保留”的结论撤回。静态证据结合当前现场现象定位，尚未恢复模式做前后视频复测；也不能据此解释切模式之前的 ASR 故障。本轮只读诊断，未改板端配置或重启服务。
