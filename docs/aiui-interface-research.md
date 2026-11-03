@@ -229,3 +229,11 @@ Web 重启后仍须在确认实际静音时按“确认设备空闲”，再做�
 只读分析升级前备份 AIUIService（APK SHA256=e31762b7fc81df5375f1d095c72208dc97cbb00ef2ba900daf117ca0cfc55c81，内含SDK6.6.0001.0046），其 MMSPProcess 位于 service 包；新版位于 cae 包。两版 processMultiMMSPAudio 都按唤醒、音频通道及前端VAD起止门控，段内调用 AIUIMessage(2)/CMD_WRITE、结束调用 AIUIMessage(3)/CMD_STOP_WRITE。新版增加门控检查及cbmparams构造，人脸状态数据结构也有变化，但未发现可仅凭静态代码证明的漏写或漏停止。当前配置显式auto_lower_rank=false，新旧默认值差异本身不能直接解释本次故障。分析使用JADX simple模式，伪代码不是厂家原始源码；证据仅用于定位，未修改APK。
 
 官方示例入口：多模态套件平台功能使用手册 https://aiui-doc.xf-yun.com/project-2/doc-397/ 的客户集成部分链接三个上位机结果接收Demo https://www.yuque.com/iflyaiui/zzoolv/xk9rpv；识别语义传输协议 https://aiui-doc.xf-yun.com/project-1/doc-367/ 提供aiui_msg及结果传输示例。本轮搜索摘要可核实入口，但页面正文直接访问失败，未宣称已下载或核查这三个Demo源码。本地SDK包CppAIUIDemo/src/demo.cpp的writeAudioFromLocal是直接写音频示例，Android RapidInteractDemoActivity2是内置录音示例，均不等同厂家多模态算法前端源码。厂家包内另有TcpSampleDemo APK，可用于独立UI比对，不应假称已完成该Demo现场测试。
+
+### 2026-11-03：厂家 TcpSampleDemo 独立复现多模态无 ASR
+
+用户授权对照，暂停本方 Web/C++ 客户端，启动板上已安装的厂家 com.aiui.demo.tcpsampledemo/.MainActivity（version1.0、targetSdk26，保留旧版示例APK），连接127.0.0.1。首次已连接但自动审批容量不足/超时使最终读取中断，Android日志缓冲被覆盖，该轮不作阴性结果证据。恢复Web后重新隔离测试，从Demo连接前持续保存logcat（UartAgentWrapper/MainActivity），避免快照漏失；重测用户确认已面向相机讲话。
+
+有效持续日志保存在 logs/vendor-tcp-demo-20261103/continuous-logcat.txt，摘要 repeat-result-summary.json（Git忽略、私密诊断目录）。收到参数回读事件8、唤醒事件4、状态事件3及多条sub=vad，faceId=-1，含讲话开始/结束；截至用户确认后的统计有11条VAD、0条sub=iat。设备状态明确实际SDK6.8.0002.0042、Service1.3.0.fcacca0d、cae_mode=multi_mode、wakeup_mode=mmsp，audio/video/mmsp/engine状态码均0；不把这些状态码当作ASR通过。
+
+结论：厂家客户端绕过本方C++/Web仍复现“有VAD、无ASR”，本方显示/解析不是唯一解释；故障集中到当前厂商Service、多模态音频前端/资源、配置及云端交互组合，具体根因尚未确认。该测试未替换SDK、APK或应用配置。结束后force-stop厂家Demo并恢复Web；与独立SDK内置录音成功的证据应区分，不宣称多模态故障已修复。
