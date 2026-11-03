@@ -192,3 +192,11 @@ Web 重启后仍须在确认实际静音时按“确认设备空闲”，再做�
 ### 2026-11-03：恢复多模态并验证视频
 
 按用户要求，保存当前配置到 logs/asr-diagnosis-20261103/before-restore-mmsp.cfg，仅将 cae_mode 与 wakeup_mode 恢复为原来的 mmsp；其他字段保持不变，写入回读一致后重启板子并恢复 Web。实机 /frame.jpg 返回 HTTP 200、有效 JPEG（73984 字节），faces.frame 返回 1432×1228 图像及 track_id=0、wakeup=true 的人脸元数据，control/faces 均 ready=true。此项前后对照证实纯语音模式导致 Web 视频输出中断，恢复多模态后视频恢复。多模态 ASR、AEC 和完整对话仍待重新验证。
+
+### 2026-11-03：多模态下无 ASR 的进一步定位
+
+恢复 mmsp 后现场再次复现：人脸 wakeup=true，SDK EVENT_WAKEUP 后 STATE arg1=3，但真实讲话仅出现 face_id=-1 的 VAD，无 ASR。用户按提示说完测试语后仍无识别结果。升级前配置与当前配置对比，多模态与录音字段未变；差异为登录、aiui_ver=3、scene=main_box、header.oneshot 和 TTS 发音人。当前 APK 内置 mmsp.cfg 的 cae/vad 段与保留配置一致。
+
+只读监听独立诊断音频口，不改配置、不保存原始录音：9080 在20秒窗口返回667帧 channel=0/status=0，PCM峰值68，无该通道VAD边界；9070另一个5秒窗口返回原始channel=100的251帧及VTN channel=-1的158帧，原始八路峰值为3455/3341/2851/2816/3424/3408/7/7。两窗口并非同步采样，用户回复的测试讲话时刻与音频窗口不能严格对齐，不应据此断言说话时多模态输出始终静音。
+
+结合前次同一新版SDK下外部PCM识别成功、ivw模式真实识别成功，故障集中于多模态音频处理到SDK输入的路径；尚不能区分新版Service/算法资源回归、硬件通道适配或新应用/极速参数组合。没有进行旧版Service或旧应用配置的受控A/B，不能宣称SDK升级是已证实根因。板端保持多模态，Web视频正常；下一步需受控单变量对照或厂商核查实际输入/输出通道。
