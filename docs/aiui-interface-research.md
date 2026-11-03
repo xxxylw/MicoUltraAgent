@@ -237,3 +237,7 @@ Web 重启后仍须在确认实际静音时按“确认设备空闲”，再做�
 有效持续日志保存在 logs/vendor-tcp-demo-20261103/continuous-logcat.txt，摘要 repeat-result-summary.json（Git忽略、私密诊断目录）。收到参数回读事件8、唤醒事件4、状态事件3及多条sub=vad，faceId=-1，含讲话开始/结束；截至用户确认后的统计有11条VAD、0条sub=iat。设备状态明确实际SDK6.8.0002.0042、Service1.3.0.fcacca0d、cae_mode=multi_mode、wakeup_mode=mmsp，audio/video/mmsp/engine状态码均0；不把这些状态码当作ASR通过。
 
 结论：厂家客户端绕过本方C++/Web仍复现“有VAD、无ASR”，本方显示/解析不是唯一解释；故障集中到当前厂商Service、多模态音频前端/资源、配置及云端交互组合，具体根因尚未确认。该测试未替换SDK、APK或应用配置。结束后force-stop厂家Demo并恢复Web；与独立SDK内置录音成功的证据应区分，不宣称多模态故障已修复。
+
+### 2026-11-03：单变量切换 aiui_ver=2
+
+按用户明确要求，备份当前配置到 logs/aiui-ver2-20261103-182719/before.cfg，仅将 global.aiui_ver 从字符串3改为2，应用凭据、scene=main_box、header.oneshot、mmsp/mmsp、多模态/录音和TTS配置均未改。推送回读逐字段一致后重启板子，恢复原Web；control/faces ready，/frame.jpg返回200有效JPEG（73079字节）。已请用户进行现场讲话测试，ASR结果待确认；此处不预先宣称切换后修复或链路兼容通过。恢复版本3只需从该备份恢复对应字段并重启。
