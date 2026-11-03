@@ -223,3 +223,9 @@ Web 重启后仍须在确认实际静音时按“确认设备空闲”，再做�
 测试结束，诊断进程已停止、临时应用卸载成功；三个厂商包全部重新启用并显式启动原服务组件。回读 aiui.cfg 与测试前 restore-mmsp.cfg 逐字段一致，保持 mmsp/mmsp；厂商进程恢复。Web control/faces ready=true，/frame.jpg 200 且为有效 JPEG（78746字节），人脸元数据再次到达。未把内置录音永久替换为产品拾音方式。
 
 结论：同板麦克风、同应用和下载包中的 SDK 可完成真实实时ASR；结合此前板端6.8.0002.0042外部PCM/ivw成功，优先调查厂商多模态音频接入。但独立样本同时改变录音前端、VAD配置和SDK小版本，不能据此完全排除6.8.0002.0042版本差异，也不能宣称多模态根因已修复。后续需核查多模态分句内实际CMD_WRITE、音频有效性、CMD_STOP_WRITE，必要时做同SDK版本的进一步对照。
+
+### 2026-11-03：新旧厂商 Service 写入逻辑与示例入口
+
+只读分析升级前备份 AIUIService（APK SHA256=e31762b7fc81df5375f1d095c72208dc97cbb00ef2ba900daf117ca0cfc55c81，内含SDK6.6.0001.0046），其 MMSPProcess 位于 service 包；新版位于 cae 包。两版 processMultiMMSPAudio 都按唤醒、音频通道及前端VAD起止门控，段内调用 AIUIMessage(2)/CMD_WRITE、结束调用 AIUIMessage(3)/CMD_STOP_WRITE。新版增加门控检查及cbmparams构造，人脸状态数据结构也有变化，但未发现可仅凭静态代码证明的漏写或漏停止。当前配置显式auto_lower_rank=false，新旧默认值差异本身不能直接解释本次故障。分析使用JADX simple模式，伪代码不是厂家原始源码；证据仅用于定位，未修改APK。
+
+官方示例入口：多模态套件平台功能使用手册 https://aiui-doc.xf-yun.com/project-2/doc-397/ 的客户集成部分链接三个上位机结果接收Demo https://www.yuque.com/iflyaiui/zzoolv/xk9rpv；识别语义传输协议 https://aiui-doc.xf-yun.com/project-1/doc-367/ 提供aiui_msg及结果传输示例。本轮搜索摘要可核实入口，但页面正文直接访问失败，未宣称已下载或核查这三个Demo源码。本地SDK包CppAIUIDemo/src/demo.cpp的writeAudioFromLocal是直接写音频示例，Android RapidInteractDemoActivity2是内置录音示例，均不等同厂家多模态算法前端源码。厂家包内另有TcpSampleDemo APK，可用于独立UI比对，不应假称已完成该Demo现场测试。
