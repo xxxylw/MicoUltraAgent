@@ -167,3 +167,18 @@ Web 已恢复语音/视频连接。测试文本“你好，我是米可。这是
 本地主机配置此前无 tts 段，实际使用默认 speed=50、volume=50 且未显式传 vcn。根据用户反馈，新设 tts.vcn=x5_lingxiaotang_flow、tts.volume=20，speed 保持 50；重启 Web 后 --check-config 核对一致。第二次测试“我把声音调小了，现在这个音量合适吗？”合成起止均 error=0，提交至播放开始约 655ms。音量舒适度、音色身份、ASR/打断及连续对话待用户现场确认。thinking 配置未改。
 
 官方依据：[极速链路配置](https://aiui-doc.xf-yun.com/project-1/doc-798/)、[通用登录配置](https://aiui-doc.xf-yun.com/project-1/doc-13/)、[发音人及激活说明](https://aiui-doc.xf-yun.com/project-1/doc-93/)。当前测试环境为 main_box，后续是否切 main 需与平台发布状态匹配，不能直接覆盖。
+
+### 2026-11-03：极速链路后有 VAD 无 ASR，语音通道验证恢复
+
+用户报告说话无文字。现场 Web/control/faces 正常，日志连续出现 VAD BEGIN/END，但 faceId 均为 -1，ASR Partial/Final 为 0；不是仅浏览器漏显示。只读 Android 日志未找到明确鉴权/识别错误，不能仅凭 TTS 成功断定麦克风识别已通过。
+
+诊断证据在 logs/asr-diagnosis-20261103/（0700、Git 忽略，含私密配置，勿提交）：
+
+1. 单一 TCP 探针发送官方 CMD_WAKEUP=7，观察到 EVENT_WAKEUP=4、EVENT_STATE=3/arg1=3，现场用户说“123”仍未收到 IAT。探针约30秒，随后恢复 Web。
+2. 从厂家 factory_test 的 16k/16bit/8ch 固定样本抽取能量最高的第4路，使用 CMD_WRITE=2 分片写入单声道、CMD_STOP_WRITE=3 结束，收到预期“你叫什么名字？”的 sub=iat（ls=true），并有服务端连接和语义结果；总计199个 ACK。说明当前应用和极速云端 ASR 可工作，故障范围缩小为真实拾音到 SDK 写入路径。不是用模拟模型替代硬件测试。
+3. 静态核查 `(2)` AIUIService APK（SHA256=d37f80a1f3ffff6c7b89ff05c599bc155be722da8b5f3d440bd90d5e5b75ef28）。REA 的 JADX provider 未配置，使用官方下载的 JADX 1.5.6 CLI 在 /tmp 只读分析 DEX；全量反编译报告9处错误，再用 simple 模式核对 MMSPProcess。该类根据 mCaeMode 选择 MMSP 或 VTN 音频，另有 mAudioEnable/mIsWakeUp 门控；语音通道-1与原 mmsp 模式门控组合不一致。不得把不完整反编译伪代码当作完整源码。
+4. 备份 before-voice-mode.cfg 后，仅改 mmsp.cae_mode=ivw、mmsp.wakeup_mode=keep_wake 并重启。用户再次说话，真实日志出现 Final“123123”“123123”“你好你好。”，均 final_reason=board_ls；用户明确确认“ASR文字出现了”。回读配置和语音/视频连接均正常。由固定样本与现场前后对照共同确认拾音/门控路径恢复。
+
+最终保留语音拾音与 SDK 持续唤醒配置，由上位机原有“你好米可”等规则决定是否进入模型对话；不是移除上位机唤醒。视频保留，但当前 VAD 不用于证明多人说话人与人脸关联已通过。极速链路、应用凭据、聆小糖、音量20和 thinking=true 均保留；没有改 C++ ASR 解析、声卡、通道映射或SDK。
+
+Web 重启后仍须在确认实际静音时按“确认设备空闲”，再做语音对话；本次只验证拾音与ASR恢复，AEC、插话、多人与完整对话回归仍需现场。
