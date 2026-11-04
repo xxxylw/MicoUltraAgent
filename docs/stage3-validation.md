@@ -124,3 +124,7 @@ ADB 已迁移到 ~/Applications/platform-tools/adb，版本 37.0.1；网络设�
 用户授权后将 /sdcard/AIUI/mmsp/cfg/mmsp.cfg 中 face.instance_count 从 1 改为 3，仅替换该数值，JSON 对比确认其他字段不变。原始备份在本机 logs/board-config-20261028-115030/mmsp.cfg 及板端同目录 mmsp.cfg.bak-20261028-115030。按官方配置流程 adb reboot，重启后再次回读确认值为 3；Web 原客户端自动恢复控制握手及视频，收到 1432×1228 JPEG（本次检查 71679 字节）和人脸元数据。检查时有效人脸为空，尚不能宣称双人检测通过，需现场两人同时进入有效区域验证。
 
 官方 FAQ doc399 第 10 项仅明确 instance_count 的单人/三人切换，未列出必须联动修改的其他 cfg。第 9 项支持调整裁剪但不建议无依据扩大范围；当前保留左右各 15%、上下各 10%。官方 doc817 的 play_mmsp=true / play_mode=user 用于仅输出降噪音频，不是多人检测开关，本次不修改；cae.out_channel 的多人所需取值在已查文档中没有明确依据，保留当前值，不根据名称猜改。来源：https://aiui-doc.xf-yun.com/project-2/doc-399/ 与 https://aiui-doc.xf-yun.com/project-1/doc-817/ 。ADB 最新路径为 ~/Applications/adb/adb。
+
+### 2026-11-04：六麦与聆小糖基线确认，语速调整
+
+用户明确确认更换声音与升级AIUIService成功。六麦原始日志、APK校验及ASR现场反馈见接口核查记录；当前不再沿用“四麦下ASR未恢复/音色身份未确认”的历史状态。按用户要求主机tts.volume显式20、tts.speed显式60，vcn保持x5_lingxiaotang_flow；可提交示例同步该非敏感设置，本机凭据配置继续Git忽略。只需重启Web，无需改SDK、升级板端或重新编译。新的语速听感尚待使用确认；六麦基线下AEC、插话、上位机完整对话及后续RK/执行层验收不能据此标记完成。当前状态和推进顺序见current-status.md。

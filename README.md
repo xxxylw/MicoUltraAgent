@@ -2,7 +2,9 @@
 
 MICOUltra 机器人头部的语音交互与动作调度项目。讯飞 AIUI 板负责拾音、唤醒、ASR 和 TTS；上位机负责 LLM 调用、本地知识检索、头部动作和 Flexiv RDK plan 执行。
 
-更新日期：2026-10-30。阶段一、二已完成，基础实机通过；阶段三、四进行中；阶段六已开始 RDK/AMR 执行层，实机待验。百炼 C++ 流式调用、唤醒招呼和可信上下文已验证；已接入有界多步工具循环与六个只读状态工具、按需图片工具及结束对话工具，验证状态见阶段四记录。真实语音分句播报、打断自动接续已实现、待实机验收；RK 表情和舵机驱动仍待接入。
+更新日期：2026-11-04。阶段一、二已完成，基础实机通过；阶段三、四进行中；阶段六已开始 RDK/AMR 执行层，实机待验。百炼 C++ 流式调用、唤醒招呼和可信上下文已验证；已接入有界多步工具循环与六个只读状态工具、按需图片工具及结束对话工具，验证状态见阶段四记录。真实语音分句播报、打断自动接续已实现、待实机验收；RK 表情和舵机驱动仍待接入。
+
+当前硬件基线：厂家 LubanCat circle6 六麦版 AIUIService/ControlService 已安装，实际引擎为 `1.1.0_mic6_40x60_fcacca0d`，SDK 为 `6.8.0002.0042`，`aiui_ver=3`。用户已确认 ASR 恢复、聆小糖切换成功；当前音量 20、语速 60。Web 已接回真实语音和视频，机器人动作仍禁用。最新验收边界及下一步见[当前基线与下一步](docs/current-status.md)。
 
 项目约定：**代码与代码注释使用英文，README 和 docs 使用中文。**
 
@@ -11,8 +13,8 @@ TTS 发音人与合成参数通过配置文件的 tts 设置；修改后重启�
 ```json
 "tts": {
   "vcn": "x5_lingxiaotang_flow",
-  "volume": 30,
-  "speed": 50
+  "volume": 20,
+  "speed": 60
 }
 ```
 
@@ -178,4 +180,4 @@ MICOUltraAgent/
 
 ## 本地产品知识库
 
-已实现独立 KnowledgeBase 和 search_knowledge 工具，首批资料位于 knowledge/。覆盖非夕、Enlight、MICO 系列和本项目 Mico Ultra 双臂轮式结构，保留官方及项目确认来源。配置、更新方法和验证见 [知识库说明](docs/knowledge-base.md)，资料依据见 [来源核查](docs/knowledge-sources.md)。本地检索后只把命中片段送入本轮云端模型上下文。
+已实现独立 KnowledgeBase 和 search_knowledge 工具，首批资料位于 knowledge/content/，按公司、产品、项目和应用案例分类。knowledge/README.md 为入口，维护规范、来源台账与变更记录独立保存；知识正文直接收录事实，来源使用名称，不含超链接。覆盖非夕、Enlight、MICO 系列和本项目 Mico Ultra 双臂轮式结构，保留官方及项目确认来源。配置、更新方法和验证见 [知识库说明](docs/knowledge-base.md)，资料依据见 [来源核查](docs/knowledge-sources.md)。本地检索后只把命中片段送入本轮云端模型上下文。

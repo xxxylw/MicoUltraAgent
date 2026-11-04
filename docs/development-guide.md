@@ -2,7 +2,11 @@
 
 本文是后续代码生成的实施顺序和进度记录。[C++ 架构设计](cpp-architecture.md)规定模块与并发约束，README 记录使用方式与硬件结果。
 
-更新日期：2026-10-30。
+更新日期：2026-11-04。
+
+## 最新基线（2026-11-04）
+
+用户确认聆小糖切换和六麦 AIUIService 升级成功，现场 ASR 恢复。现有板端 SDK 6.8.0002.0042、MMSP mic6、6 路麦克风加 2 路回采，aiui_ver=3；上位机 TTS 音量20、语速60。Web真实语音/视觉已恢复，robot.mode仍disabled。此前四麦升级失败的过程作为历史保留，不代表当前仍使用mic4或ASR完全不可用。完整升级、声音切换和原始数据证据见接口核查记录；下一步及未验收边界统一见 current-status.md。
 
 ## 当前起点
 
@@ -18,7 +22,7 @@ C++ 阶段一已完成；阶段二客户端代码已实现，离线验证通过�
 | --- | --- | --- |
 | 1 | 可构建、可配置的 C++ 运行框架 | 已完成，构建与离线测试通过 |
 | 2 | 常驻 AIUI 通信、ASR 合并、人脸元数据接入 | 已完成，离线与基础实机验收通过 |
-| 3 | 延迟基线、播放语义、AEC 和说话人目标关联 | 进行中：网页联调面板和基础实机链路通过，能力验证未完成 |
+| 3 | 延迟基线、播放语义、AEC 和说话人目标关联 | 进行中：六麦适配后ASR恢复，聆小糖已确认；新基线AEC/打断、多人和延迟待验 |
 | 4 | 流式 LLM、语音对话和六状态屏幕表情 | 进行中：C++ HTTPS/SSE、唤醒/取消/短句队列与 Web 已实现；真实百炼文本链路已验、只读工具循环已接入；物理播放边界及 RK 待验 |
 | 5 | 本地知识检索 | 进行中：KnowledgeBase、首批来源资料与 search_knowledge 已实现，验证见追加记录 |
 | 6 | 工具确认、RDK/AMR 互锁执行、头部跟踪 | 进行中：RDK/AMR 首版与确认路径已实现，实机待验；头部待开始 |
@@ -429,3 +433,81 @@ ADB 回读当前板端为 LubanCat-4，Android 12、API 32、arm64-v8a。这一 
 ### 2026-11-03：SDK 内置录音实机对照
 
 按用户要求，使用下载包SDK 6.8.0003.0011构建独立临时录音诊断程序；暂停厂商录音服务后，直接由SDK内置录音从AIUI USB声卡采集，用户真实讲话返回最终ASR“123123我是米可。”及数字测试语。证实该组合的麦克风、应用与SDK实时识别可用；未证明厂商多模态路径或板端6.8.0002.0042小版本回归已排除。结束后卸载临时应用、恢复全部厂商包与服务，配置回读未变，Web真实JPEG及人脸恢复。详细隔离方法、证据及限制见接口核查记录。当前产品仍为原多模态模式，多模态无ASR尚待修复。
+
+### 2026-11-04：知识库分类与维护结构
+
+knowledge 独立保存 README、MAINTENANCE、CHANGELOG、sources/registry.md 及 content 下的公司、产品、项目、案例分类。5 个既有事实条目迁移到对应目录，网址改为可读来源名称，保留原始核查日期。来源台账包含提取后的事实，整个 knowledge 目录不含超链接。加载器优先递归读取 content，维护文件不参与检索；兼容直接加载内容目录及旧平铺语料，条目 ID 使用相对路径，并限制目录深度及数量。
+
+验证：GCC 11 原生增量构建成功；knowledge_base、runtime_distribution、agent_dialogue 三项通过（对话套件 54 个用例）。对话测试首次因沙箱不允许创建套接字而未启动，经沙箱外重跑通过。新增回归覆盖分类目录、同名文件相对 ID、目录符号链接拒绝及维护文件排除。git diff --check 通过，knowledge 内网址和链接扫描无命中。未重启现场服务，真实语音问答仍待现场验证；重启后加载新分类资料。
+
+### 2026-11-04：厂家授权后多模态实机复测
+
+沿用既有 AppID/key/api_secret，回读 login 与昨日保存配置一致；保持 aiui_ver=2、scene=main_box、mmsp/mmsp 及原 TTS 配置。本机面板初始未运行，启动 build/native-gcc11 现有链路后，control/faces ready，真实 JPEG 返回 200。用户确认面向摄像头讲话，首轮有 14 条 VAD 起止，face_id 均 -1，ASR Partial/Final 为 0。
+
+为刷新初始化授权，仅 force-stop 并重新启动 com.iflytek.aiuiservice/.service.AIUIService，随后正常重启唯一 Web/C++ 客户端；未改板端配置或升级 SDK。初始化日志出现 AUTH SUCCESS、AEEEngine auth success、MMSPUnit init success、mmsp init result 0、EVENT_CONNECTED_TO_SERVER。它们证明相应初始化检查成功，不能证明所有云端能力或授权项均通过。
+
+用户确认再次讲话，仍收到 VAD、没有 IAT。厂家 UART 的 DataLink 原始 convert result 已包含 sub=vad、faceId=-1，C++ 仅原样读取该字段；不是网页自行填入的 -1。同时视频元数据有人脸 track_id=0、wakeup=true，说明人脸检测/唤醒与语音身份关联不能混为一项。厂商日志显示 VtnWrapper 有 STATUS_FIND_BOS/EOS；尚未证实与人脸关联的 MMSP 音频段已送入 SDK CMD_WRITE，因此不能把 VTN VAD 当作多模态识别输入成功，也不能仅凭 -1 断言 ASR 被哪个门控阻断。
+
+本轮结论：授权初始化成功后，多模态真实拾音到 ASR 的链路仍未通过。已排除本方显示转换生成 -1；根因仍需厂商核查 MMSP 输出通道、人脸/音频关联及 SDK 写入门控。未擅自切换纯语音、aiui_ver 或应用凭据。私密证据位于 logs/multimodal-retest-20261104/（Git 忽略，0700），可读脱敏事件摘要为 vendor-event-summary.txt；包含配置的原始 logcat 不应直接分享。Web 保持运行，真实完整对话、AEC 和多人关联未通过本轮验收。
+
+### 2026-11-04：厂家体验界面出现有效 faceID、IAT 与 NLP 11200
+
+用户重启板子后使用 USB scrcpy 操作厂家 Demo。初始仅显示 Init UART Success；检查发现自有 Web/C++ 仍占用远端控制连接，Demo 未建立本机19199连接。暂停自有面板并在Demo中断开重连后，确认127.0.0.1:19199建立连接，页面显示eventType=8参数回读。仅为排除同时连接影响，不据此证明固件只能支持一个TCP客户端。自有面板保持暂停，厂家Demo单独测试。
+
+用户截图出现10024；官方说明为识别结果为空。该截图会话完整错误未从已覆盖日志中取回，不将系统UID10024当作该错误证据。随后开启持续日志，用户再测试并报告11200，取得完整事件：13:56:53.608 VAD faceId=0，13:56:54.030同一编号VAD结束，13:56:54.143厂家DataLink返回sub=iat、ls=true、文字“中风”；测试要求的句子为“今天天气怎么样”，因此仅确认存在真实识别结果，未确认准确性。13:56:54.147同一audio-3会话在sub=nlp阶段返回11200，原文“UnknownError: converResData fail: 该appId没有相关功能的授权或者tokens超过限制”。sid为wgw000bd319@dx1a1a521bc23a14a532。
+
+这项新证据更新此前结论：当前厂家多模态链路已经观察到有效faceID和最终ASR，但稳定性、准确性及本方客户端端到端仍未复验。初始化AUTH成功不等于NLP业务功能授权和额度全部通过，11200需厂家核查该应用在当前main_box场景下的语义/大模型功能及额度。不能把此前所有无ASR都归因于此NLP错误；两者发生阶段不同。本轮未改AppID、SDK或板端配置。脱敏事件保存在logs/vendor-demo-error-20261104/recognition-and-nlp-error.txt，原始日志私密保存、Git忽略。
+
+### 2026-11-04：10024 完整事件确认空 IAT
+
+14:00:21.779厂家Demo会话audio-11（sid=wgw000b4170@dx1a1a524e52fa168532）同时取得空的最终IAT和10024。IAT字段filtered为空、ls=true、ws[].cw[].w为空；错误原文“UnknownError: converResData fail: check param failed, audio or text is invalid.”，sub=nlp。此前14:00:20.716和14:00:21.636分别有faceId=0的VAD起止，相邻VTN VAD仍为-1。说明存在有效faceID仍可能返回空识别，不能把-1视为唯一原因。
+
+可确认是厂家链路识别结果为空，后续NLP报告输入无效，并非本方解析丢字；具体为何音频未产出文字仍待核查。优先对照多模态输出音频有效性、音视频时间对齐及分句是否截断，不直接调整声道、增益或延时。10024与此前NLP授权/额度11200分别记录，不能把两者合并为同一原因。脱敏原始事件位于logs/vendor-demo-error-20261104/empty-iat-10024.txt。本轮仅只读取证，厂家Demo和USB投屏保留，自有面板仍暂停。
+
+### 2026-11-04：按用户要求切回 aiui_ver=3
+
+依据厂家参数说明，global.aiui_ver选择云端交互链路：1传统语义、2通用大模型、3极速超拟人，不是本地SDK安装版本。用户明确要求从2改为3并重启。先备份到logs/aiui-ver3-20261104/before.cfg，再仅将global.aiui_ver字符串改为3，推送回读逐字段一致；恢复该字段后与原配置完全相同，确认AppID、凭据、MMSP、TTS和其他字段未变。已发出ADB reboot。重启后启动与配置回读结果另行记录；本次变更不等于10024/11200或ASR准确性已修复。
+
+重启后确认sys.boot_completed=1，配置与预期逐字段一致，global.aiui_ver保持字符串3。USB控制投屏已重新启动；尚未进行本次版本3下的真实讲话复验。
+
+### 2026-11-04：按厂家说明保存原始音频和图像
+
+已读取用户提供语雀页面的公开HTML内容及官方RK3588S手册。备份mmsp.cfg，仅临时将log.save_datalog从字符串0改为1，保留现有datalog_path=/sdcard/mmspdemo/data。第一次重启后短采集data15仅有JPEG和唇形图像、音频0字节，用户确认讲话的时间晚于采集窗口，故不据此判断麦克风无声。第二次重启语音服务后短采集，用户确认讲话；停止前先pull文件，随后恢复原始mmsp.cfg并重新启动AIUIService。aiui_ver=3、应用凭据和录音通道配置未改。
+
+data17保存原始input_16k_16bit_6ch共5237760字节、vad0.pcm共49920字节及JPEG、唇形数据；mmsp_out_16k16bit1ch及_rec/_vad仍为0字节。原始信号非零、无数值削波，不代表语音内容或ASR准确性通过。文件名标6ch，但按8ch解释时长20.46秒、前6路峰值2947到3626、后2路峰值7，更符合本次采集时长及此前8路输入观察；这是格式候选推断，需厂家确认实际保存声道布局。
+
+本机logs/audio-capture-20261104/review/data保留厂家原始数据，review内保存明确标注的6/8声道候选WAV和audio-analysis.json，未增强/归一化。供用户检查的压缩包为mico-audio-data-20261104.zip，仅含data和派生音频、说明，不含凭据或私密logcat；录音和人脸图像仅用于本次诊断。已恢复录制关闭，不能因处理后输出文件为空直接宣称算法没有输出，需厂家核查保存条件/实现及实际音频路径。
+
+### 2026-11-04：用户试听原始音频确认
+
+用户确认candidate-8ch-channel-1.wav可听到正常声音；结合非零统计，至少该候选声道存在可辨认讲话，不能再将当前问题笼统描述为麦克风无声。仍不能据此确认其他通道映射、回采、MMSP降噪输出或ASR准确性。截图Service1.3.0.fcacca0d、MMSP1.1.0_mic4_40x60_fcacca0d、SDK6.8.0002.0042与厂家同包版本记录一致，但算法资源及旧配置与新实现的适配未完成厂商确认。回查mmsp.cfg与本次升级前备份逐字段一致；配置保留说明迁移未改动，不证明新版本默认要求相同。当前优先假设为多模态输出/分句门控、音频声道映射或音视频时间对齐、算法资源与保留配置兼容；均待受控验证，不能仅凭文件为空定根因。
+
+### 2026-11-04：厂家circle6环形六麦适配包升级
+
+厂家解释四麦为4路拾音+2路回采、六麦为6路拾音+2路回采，错误四麦适配可能把六麦人声通道当作参考并消除。此为厂家给出的根因候选，与原始8路音频可听见人声、处理后文件为空相符；真正效果仍需六麦包前后对照，不能以解释代替验收。
+
+Downloads/MICOUltra_Materials有两份circle6包：带空格“circle6_1.3.0.fcacca0d .zip”为LubanCat重签包，SHA256 b452c037d509d8b16b4dd7ed713e4c7a1124e2aeb4aaa5c096be76674a020222；无空格包为Rockchip签名，SHA256 4380c6186177476c7e20b40621f6630463e232f9c9dcef8f5ad27edf92f2cafe。两ZIP CRC检查通过。REA open_binary确认ZIP身份；Android解析provider仍因缺少JADX MCP JAR不可用，故用本地只读二进制XML解析核对包名/版本，未声称完整反编译。LubanCat APK证书DER SHA256为2ce358bbab1a879fb52ac6f04312fa872a019755441b22e9854436c0469690b3，与当前服务一致；Rockchip证书不同，未尝试安装。
+
+两代LubanCat包比较：libaiui.so完全相同（SDK6.8.0002.0042）、libcae-jni.so相同、默认assets/cfg/mmsp.cfg及avvad.jet相同；assets/mmsp/mmsp.jet从10139876变为12767972字节且哈希不同。AIUIService、ControlService APK有变化，UARTService/Launcher与当前实机逐字节一致。备份五APK、完整/sdcard/AIUI、服务私有数据及系统Launcher到logs/circle6-upgrade-20261104/backup/；备份SHA256清单已生成。private tar解析67项通过；其为运行中备份，不承诺状态数据库原子快照。
+
+停止厂家Demo后，仅adb install -r -g覆盖六麦AIUIService和ControlService，Android返回Success；未卸载、未替换SDK单库、未运行厂家一键脚本、未修改现有配置。重启后四个实际安装APK的SHA256逐项匹配六麦包；aiui.cfg与mmsp.cfg回读与升级前逐字段一致，保留AppID、密钥、aiui_ver字符串3及录制关闭。
+
+实际初始化日志：MmpEngine Version 1.1.0_mic6_40x60_fcacca0d，MMSPUnit nMicNum=6、nRefNum=2，CAE_PARAM_VERSION为se_circle_mmsp_1.0.3.3784，AUTH SUCCESS、MMSPUnit init success、mmsp init result 0。SDK仍6.8.0002.0042。USB控制投屏恢复，厂家Demo通过127.0.0.1连接并进入DisplayActivity；自有Web仍暂停以隔离测试。已提示用户现场讲话；真实ASR、rec有效性、AEC和完整上位机对话尚待本轮结果，不标记通过。资料库project-resources内当前APK切为circle6，mic4归入previous保留。
+
+六麦版现场验收补充：用户明确反馈“ASR正常了”。持续厂家原生日志保存到asr-validation.json/recognition-events.txt，记录最终IAT“1234567”“小飞小飞。”，出现faceId=4与6等有效编号，仍存在VTN类faceId=-1事件，不能要求所有VAD编号均非负。本次采集窗口未观察到eventType=2错误；有限窗口不证明NLP授权、长时准确率或AEC全部通过。相同SDK/凭据/云端配置下，仅替换六麦适配Service与ControlService即恢复用户确认的识别，支持此前四麦包与六麦八通道硬件适配不符是主要故障原因；没有逐项分离Service/ControlService或直接测量误消除，不将厂家关于内部消除机制的解释写成已独立验证。
+
+临时日志采集已停止，保留厂家体验页和USB投屏。自有Linux Web/C++仍暂停；后续需要退出厂家Demo后单独恢复上位机，不能把厂家Demo成功等同于完整模型对话回归。原始录制仍关闭，未复录六麦版rec文件，故rec恢复有效尚未验收。备份、候选包检查、安装记录、实际运行型号与识别证据均位于logs/circle6-upgrade-20261104/。
+
+### 2026-11-04：恢复Linux Web并归档六麦原包
+
+按用户要求关闭本次USB scrcpy和厂家Demo，恢复唯一web/server.py及build/native-gcc11/micoultra-agent，通过10.42.0.50:19199和9090连接六麦板端。实测/api/state alive=true，control握手ACK、faces连接均ready，/frame.jpg为200有效JPEG，人脸track_id=11/wakeup=true。Agent启动播放状态为unknown，仍需设备实际静音后由用户确认空闲；本轮尚未在恢复后的上位机完成语音模型续轮验收。robot仍disabled。
+
+资料库已归档六麦APK到project-resources/micoultra-agent/aiui-service/apks/current，原四麦版保留previous。新增packages/circle6两份厂家原始ZIP（文件名原样保留）及平台适用说明，复制前后SHA256一致，manifest与SHA256SUMS已更新。无空格ZIP为Rockchip签名未安装，带空格ZIP为当前LubanCat适用包。
+
+### 2026-11-04：Git整理、TTS语速60和Web重启
+
+按用户要求，本机config/local.json显式tts.volume=20、tts.speed=60，vcn保持聆小糖；--check-config检查有效值一致。config/example.json与README示例同步非敏感参数。本机登录配置和日志、APK/原始录音仍Git忽略，不提交凭据或二进制归档。用户确认音色切换与六麦ASR已成功；current-status.md集中记录当前基线、通过范围及下一步顺序，避免把历史四麦故障误当现状。
+
+正常停止已核对的唯一Web进程并以build/native-gcc11/micoultra-agent重启，/api/state alive=true，control/faces均ready，/frame.jpg返回200、79970字节有效JPEG。新连接播放状态unknown，需现场静音后人工确认空闲，未自动绕过。robot仍disabled，未调用真实模型或启动动作。
+
+本轮定向CTest 4/4通过：knowledge_base、cli_contract、runtime_distribution、agent_dialogue（54个本地模拟对话用例），总耗时56.38秒；git diff --check通过。此前知识库分类代码已构建，本次TTS和状态文档修改无需重新编译。接下来先验收Web完整语音对话，再验证六麦AEC/插话、延迟和稳定性，之后接RK显示/头部，执行层现场验证仍待进行。
