@@ -1,5 +1,5 @@
 # 非夕 Flexiv 公司介绍
-source: https://www.flexiv.cn/about
+source: 非夕官方公司介绍
 revision: checked-2026-11-02
 authority: official
 keywords: 非夕 Flexiv 公司 企业 成立 创始团队 斯坦福 company founded Stanford

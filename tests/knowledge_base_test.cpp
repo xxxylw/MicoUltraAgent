@@ -14,7 +14,7 @@ int main(int argc, char** argv) {
     Check(kb.Size() >= 5);
     auto company = kb.Search("非夕是什么公司");
     Check(company.at("status") == "matched");
-    Check(company.at("passages")[0].at("source") == "https://www.flexiv.cn/about");
+    Check(company.at("passages")[0].at("source") == "非夕官方公司介绍");
     Check(company.dump().find("2016") != std::string::npos);
     Check(kb.Search("ENLIGHT arm").dump().find("752") != std::string::npos);
     auto robot = kb.Search("Mico Ultra 双臂轮式结构");
@@ -59,6 +59,16 @@ int main(int argc, char** argv) {
     }
     KnowledgeBase conflict(folder.string());
     Check(conflict.Search("测试载重").at("passages").size() == 2);
+    std::filesystem::create_directories(folder / "nested");
+    std::filesystem::copy_file(folder / "a.md", folder / "nested/a.md");
+    KnowledgeBase nested(folder.string());
+    Check(nested.Size() == 3);
+    Check(nested.Search("测试载重").dump().find("nested/a.md") != std::string::npos);
+    std::filesystem::create_directory_symlink(folder / "nested", folder / "linked-dir");
+    bool directory_rejected = false;
+    try { KnowledgeBase invalid(folder.string()); } catch (const std::exception&) { directory_rejected = true; }
+    Check(directory_rejected);
+    std::filesystem::remove(folder / "linked-dir");
     std::ofstream(folder / "bad.md") << "# Missing metadata\n\ntext";
     bool rejected = false;
     try { KnowledgeBase invalid(folder.string()); } catch (const std::exception&) { rejected = true; }
@@ -73,4 +83,10 @@ int main(int argc, char** argv) {
     rejected = false;
     try { KnowledgeBase invalid(folder.string()); } catch (const std::exception&) { rejected = true; }
     Check(rejected);
+    std::filesystem::create_directories(folder / "content/project");
+    std::filesystem::copy_file(folder / "a.md", folder / "content/project/a.md");
+    std::ofstream(folder / "README.md") << "# Maintenance only\n";
+    KnowledgeBase structured(folder.string());
+    Check(structured.Size() == 1);
+    Check(structured.Search("测试载重").at("passages")[0].at("id") == "project/a.md");
 }

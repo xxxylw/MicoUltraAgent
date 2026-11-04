@@ -1,5 +1,5 @@
 # MICO Ultra 官方移动操作演示
-source: https://www.flexiv.cn/news/CIIF2026
+source: 非夕官方 2026 年工博会报道
 revision: checked-2026-11-02
 authority: official
 keywords: Mico Ultra MICOUltra 移动操作 服务器 插拔 演示 应用 场景 demonstration application

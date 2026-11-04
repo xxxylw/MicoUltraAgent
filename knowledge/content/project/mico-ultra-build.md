@@ -1,5 +1,5 @@
 # 本项目 Mico Ultra 的身份和双臂轮式结构
-source: project:user-confirmed-mico-ultra-build
+source: 项目负责人确认：Mico Ultra 整机结构
 revision: confirmed-2026-11-02
 authority: project
 keywords: Mico Ultra MICOUltra 米可 米寇 双臂 轮式 底盘 组成 构成 结构 身份 机器人 你是谁 手臂 Enlight 初昕 wheeled dual arm build

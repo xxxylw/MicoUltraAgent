@@ -1,5 +1,5 @@
 # Enlight 初昕机械臂
-source: https://www.flexiv.cn/product/enlight
+source: 非夕官方 Enlight 产品介绍
 revision: checked-2026-11-02
 authority: official
 keywords: Enlight 初昕 机械臂 单臂 自由度 灵活 仿人 手臂 arm

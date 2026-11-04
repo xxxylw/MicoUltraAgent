@@ -1,5 +1,5 @@
 # MICO 双臂机器人系统与 Mico Ultra 的关系
-source: https://www.flexiv.cn/product/robot-system
+source: 非夕官方机器人系统介绍
 revision: checked-2026-11-02
 authority: official
 keywords: MICO Mico Ultra Core 家族 系列 双臂 Enlight 模块化 平台 robot system family

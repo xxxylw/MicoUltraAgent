@@ -50,7 +50,7 @@ class DistributionTests(unittest.TestCase):
             self.assertFalse(list(relocated.rglob('*.a')))
             self.assertFalse(list(relocated.rglob('local.json')))
             self.assertFalse((relocated / 'src').exists())
-            self.assertTrue((relocated / 'knowledge/mico-ultra-build.md').is_file())
+            self.assertTrue((relocated / 'knowledge/content/project/mico-ultra-build.md').is_file())
             self.assertFalse(json.loads(config.read_text())['llm']['enabled'])
 
 

@@ -87,7 +87,14 @@ KnowledgeBase::KnowledgeBase(const std::string& directory) : pending_(std::make_
     auto index = std::make_shared<Index>();
     if (!fs::is_directory(directory)) throw std::invalid_argument("knowledge directory unavailable");
     std::vector<fs::path> files;
-    for (const auto& item : fs::directory_iterator(directory)) {
+    const fs::path content = fs::path(directory) / "content";
+    if (fs::is_symlink(content)) throw std::invalid_argument("knowledge symlinks unsupported");
+    const auto root = fs::is_directory(content) ? content : fs::path(directory);
+    unsigned directories = 1;
+    for (auto it = fs::recursive_directory_iterator(root); it != fs::recursive_directory_iterator(); ++it) {
+        const auto& item = *it;
+        if (it.depth() > 8) throw std::invalid_argument("knowledge directory depth limit");
+        if (item.is_directory() && ++directories > 64) throw std::invalid_argument("knowledge directory limit");
         if (item.is_symlink()) throw std::invalid_argument("knowledge symlinks unsupported");
         if (item.is_regular_file() && item.path().extension() == ".md") files.push_back(item.path());
         if (files.size() > 64) throw std::invalid_argument("knowledge file limit");
@@ -100,7 +107,7 @@ KnowledgeBase::KnowledgeBase(const std::string& directory) : pending_(std::make_
         if (size > 8192 || total > 256 * 1024) throw std::invalid_argument("knowledge corpus size limit");
         std::ifstream input(path);
         std::string line;
-        Index::Document d; d.id = path.filename().string();
+        Index::Document d; d.id = path.lexically_relative(root).generic_string();
         if (!std::getline(input, line) || !line.starts_with("# ")) throw std::invalid_argument("knowledge title missing");
         d.title = line.substr(2);
         std::string keywords;
