@@ -1,6 +1,6 @@
 # RK Android 表情实现调研
 
-调研日期：2026-11-06。本文是技术选型建议，未安装表情 APK，未进行本次板端性能、投屏或 HDMI 验证。Grokbot 的技术与来源辨析在后续章节补充。
+调研日期：2026-11-06。本文是技术选型建议，未安装表情 APK，未进行本次板端性能、投屏或 HDMI 验证。当前主要参考为 Bible Strong Avatar Lab；下文 GrokBot/bloub 记录作为历史调研保留，以末节的最新选择为准。
 
 ## 推荐结论
 
@@ -94,7 +94,7 @@ HDMI 到货后先确认系统显示拓扑：
 
 这属于选型建议，尚未实现或在 RK 实机测量。参考工程的角色数据不直接纳入本项目。
 
-## 指定参考 bloub 后的选型调整
+## 历史：指定参考 bloub 后的选型调整（已被后续选择替代）
 
 2026-11-06 用户明确指定 [jeremy-prt/bloub](https://github.com/jeremy-prt/bloub) 为参考，后续以此项目为主要动画架构参考，前文其他 GrokBot 项目仅保留为调研背景。bloub 是非官方视觉复现，不据此推定官方应用技术。
 
@@ -121,3 +121,27 @@ HDMI 到货后先确认系统显示拓扑：
 先实现可注入时间和种子的纯 Kotlin 动画核心，搭配 Canvas 离线六状态和 scrcpy；验证固定时刻采样一致、快速连续切换、超过 15 分钟及更长时间的眨眼、注视目标更新和可见性恢复。随后接网络快照/TTL/重连，再接 Agent 的真实事件。该顺序与现有架构兼容，暂不更换运行框架，不引入 bloub 作为安卓运行依赖。
 
 本节为源码核查后的设计建议；尚未移植代码或实机验证。
+
+
+## 当前主要参考：Bible Strong Avatar Lab（2026-11-06）
+
+用户将主要参考更换为 [smontlouis/bible-strong-avatar-lab](https://github.com/smontlouis/bible-strong-avatar-lab)。此前 bloub 的造型与具体算法不再作为实现要求，通用的连续过渡、时间注入与长期运行要求保留。
+
+### 核查结果
+
+- Studio 是 React/TypeScript 编辑器，Motion 处理高频值，SVG 绘制角色；支持基础外观、表情预设、动画步骤和便携 `.avatar.json` 导出。[README](https://github.com/smontlouis/bible-strong-avatar-lab/blob/main/README.md)
+- avatar-core 不依赖 React、DOM、Motion 或浏览器存储；负责定义校验、语义查找、播放与场景输出。播放推进使用单调时间与可注入随机源，返回路径、可见性和颜色。[core README](https://github.com/smontlouis/bible-strong-avatar-lab/blob/main/packages/avatar-core/README.md)
+- avatar-web 是 DOM 渲染器，使用同一 core；React 集成与 web 集成并不等于 Android 原生运行时。[web README](https://github.com/smontlouis/bible-strong-avatar-lab/blob/main/packages/avatar-web/README.md)
+- 根仓库、core、web 的 package.json 均标注 AGPL-3.0-only，不能沿用前一参考项目的 MIT 结论。[根包](https://github.com/smontlouis/bible-strong-avatar-lab/blob/main/package.json)、[core](https://github.com/smontlouis/bible-strong-avatar-lab/blob/main/packages/avatar-core/package.json)、[web](https://github.com/smontlouis/bible-strong-avatar-lab/blob/main/packages/avatar-web/package.json)
+
+### 本项目调整
+
+采用 Avatar / Expression / Animation / Playback 分层：基础外观单独保存；表情保存相对基础脸的参数；动画配置表情步骤、过渡、保持与播放方式；播放器维护进度。借鉴该领域划分，具体数据结构由本项目独立定义。[参考领域约定](https://github.com/smontlouis/bible-strong-avatar-lab/blob/main/CONTEXT.md)
+
+业务六状态到本地动画的映射独立于视觉预设。idle/listening/thinking/speaking/working/error 不改名；视觉侧可配置多个预设组成一个循环。对配置检查版本、范围、引用完整性和缺失动画回退，加载失败时仍能用内置基础脸显示。
+
+原生 Kotlin/Canvas、网络快照和恢复机制保持。此前纯时间采样的说法需细化：本项目可使用显式 PlaybackState + advance(state, time, random) 计算下一播放状态，再由 render 输出姿态；不要求直接照搬 bloub 的 sample(t) API。帧时间与随机源可注入、绘图不改业务状态仍是验收要求。
+
+当前仅借鉴编辑与运行分离、相对表情和数据驱动动画，不声明兼容上游 `.avatar.json`，不引入上游源码/素材/依赖。嘴部为自有参数扩展，不假设上游现成支持。若明确需要原样使用 Studio 导出：WebView + 本地打包 avatar-web/core 可作为单独候选，与原生适配比较；需验证实际 WebView 版本、离线资源、进程恢复、渲染性能与动画抢占。尚未选择或验证这条路线。
+
+本次只更新文档，未安装 APK、未部署编辑器、未在 RK 上验收。

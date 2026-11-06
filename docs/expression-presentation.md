@@ -1,6 +1,6 @@
 # Agent 状态与屏幕表情
 
-更新日期：2026-10-23。本文是呈现层设计，尚未实现显示程序或部署动画。
+更新日期：2026-11-06。本文是呈现层设计，尚未实现显示程序或部署动画。
 
 ## 目标与参考范围
 
@@ -96,13 +96,15 @@ LLM 本身不可用时可显示 error 并记录诊断；当前不增加硬编码
 
 不设置追求复杂视觉的首版门槛：优先做到能分辨状态、无明显跳变/闪烁、眨眼自然、连续切换响应及时。初始刷新可按屏幕条件以约 30fps 为目标，再看实际效果调整，不把 60fps、物理弹簧、复杂形变或完整动画编辑器作为前置工作。
 
-### 后续参考：bloub
+### 主要参考：Bible Strong Avatar Lab
 
-用户指定参考 [jeremy-prt/bloub](https://github.com/jeremy-prt/bloub)。已阅读其 README、[动画架构](https://github.com/jeremy-prt/bloub/blob/main/docs/architecture.md)和[许可证](https://github.com/jeremy-prt/bloub/blob/main/LICENSE)。它是基于 Vue/TypeScript 的 SVG 动画项目，不是 NOMI 源码，也不是 Android 驱动或 PNG 序列播放器。
+2026-11-06 用户将参考实现更换为 [smontlouis/bible-strong-avatar-lab](https://github.com/smontlouis/bible-strong-avatar-lab)，替代此前 bloub。该项目是程序化二维角色编辑与动画工具，使用 React/TypeScript、Motion 和 SVG；提供独立 avatar-core、React 集成和无需 React 的 avatar-web。它没有在已核查的公开集成文档中提供原生 Android 渲染器。
 
-借鉴其参数化绘制、时间采样、缓动，以及过渡中再次切状态时保持画面连续的思路；在本项目的 Canvas 渲染内实现适合双眼微笑脸的简化版本。暂不复制它的角色轮廓、完整状态目录、网页编辑器或复杂几何算法，也不将该项目作为运行依赖。
+借鉴其 Avatar（基础外观）、Expression（相对基础脸的视觉预设）、Animation（表情步骤、过渡、保持与循环）及 Playback（播放进度）的分层。AgentRuntime 仍只输出六种业务状态；RK 本地配置将状态映射到动画，避免业务状态与具体眼形、动画名称绑定。嘴部是本项目已有需求，需要独立定义参数，不能假定参考工具已提供所需嘴形能力。
 
-该仓库代码采用 MIT 许可证；后续如实际复用代码，保留其版权和许可证声明。仓库 README 对模仿角色设计另有说明，本项目使用用户提供的基础脸，不把代码许可视为角色设计授权。
+原生 Kotlin + Canvas 暂保留为实施基线。参考工具的 `.avatar.json` 需要匹配的运行时，不能直接当作本项目 Canvas 的配置；首版先定义自己的小型、有版本的角色/预设/动画配置。若以后明确需要直接使用编辑器导出文件，再评估 WebView + avatar-web 与原生适配的成本及 RK 性能，不把导出兼容性宣称为已实现。
+
+仓库、avatar-core 和 avatar-web 的 package.json 均标注 AGPL-3.0-only。本次仅调整设计参考，未复制源码、默认素材或引入依赖；实际代码复用另行核对所选版本许可。技术依据与实施边界见[安卓表情调研](android-expression-research.md)。
 
 ## 显示通信协议建议
 

@@ -87,7 +87,7 @@ Web 不再提供摄像头权限开关，模型默认可按需调用摄像头工�
 
 工具支持点头、摇头、状态查询和允许调用的 Flexiv plan。用户口述 plan 名称或别名后，上位机匹配真实名称，询问确认，复核机器人条件，再执行一次。反馈区分指令受理、开始、完成、停止、失败和状态未知。
 
-事实回答、确认问题及状态解释由 LLM 生成，首次工具查询前按用户要求由程序播报一次“我看看。”，上位机提供真实状态并管理执行校验。AgentRuntime 合并状态，计算表情后通过 DisplayClient 交给 RK Android 端 ExpressionRenderer；表情不等待模型，也不意味着每次状态变化都出声。首版按用户提供的黑底、白色圆角双眼和微笑脸，以 Android Canvas 参数化自绘实现基本顺滑过渡。后续参考 [bloub](https://github.com/jeremy-prt/bloub) 的动画思路完善，不直接移植其网页工程。
+事实回答、确认问题及状态解释由 LLM 生成，首次工具查询前按用户要求由程序播报一次“我看看。”，上位机提供真实状态并管理执行校验。AgentRuntime 合并状态，计算表情后通过 DisplayClient 交给 RK Android 端 ExpressionRenderer；表情不等待模型，也不意味着每次状态变化都出声。首版按用户提供的黑底、白色圆角双眼和微笑脸，以 Android Canvas 参数化自绘实现基本顺滑过渡。主要参考 [Bible Strong Avatar Lab](https://github.com/smontlouis/bible-strong-avatar-lab) 的角色、表情预设与动画序列分层，采用本项目自己的六状态映射与 Android 渲染；当前未引入其代码或运行时依赖。
 
 表情协议仅使用 **idle、listening、thinking、speaking、working、error** 六种状态，内部任务与连接状态不扩展为新表情。实施顺序为阶段二接人脸数据、阶段三验证说话人关联、阶段四接屏幕表情、阶段六实现实体头部跟踪与动作仲裁、阶段七整机联调，详见实施指南。
 

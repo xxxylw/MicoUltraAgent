@@ -104,7 +104,7 @@ C++ 阶段一已完成；阶段二客户端代码已实现，离线验证通过�
 
 - 实现 HTTPS、增量 SSE/服务商协议解析、超时和取消；网络块不等于完整模型事件。
 - AgentRuntime 管理会话/轮次、有界历史与工具预算；Final 提交，Partial 初期用于观察。
-- 在 AgentRuntime 内合并事实，表情只使用 idle、listening、thinking、speaking、working、error；DisplayClient 将快照发送给 RK ExpressionRenderer。Android View + Canvas 绘制双眼微笑脸，基本流畅即可；后续参考 bloub 完善，见[表情方案](expression-presentation.md)。
+- 在 AgentRuntime 内合并事实，表情只使用 idle、listening、thinking、speaking、working、error；DisplayClient 将快照发送给 RK ExpressionRenderer。Android View + Canvas 绘制双眼微笑脸，基本流畅即可；主要参考 Bible Strong Avatar Lab 的角色、表情预设和动画序列分层，见[表情方案](expression-presentation.md)。
 - 先用模拟状态验证六种动画、优先级和过渡，再接真实对话/播报事实；working 的真实任务接入在阶段六完成。阶段三核实播放事件后才能把 speaking 认定为真实起播。
 - 所有语音回复由 LLM 生成，状态变化无需自动播报；不采用参考文档固定话术。确认任务与执行结果仍由程序校验。
 - AgentRuntime 内维护有界短句队列，按阶段三已验证方式播报，不播半截数字、名称或工具 JSON。
