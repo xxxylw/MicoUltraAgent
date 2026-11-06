@@ -281,12 +281,55 @@
           "transitionMs": 500,
           "holdMs": 5200,
           "referenceExpression": "08"
+        },
+        {
+          "expression": "attentive-left",
+          "transitionMs": 500,
+          "holdMs": 5200,
+          "referenceExpression": "10"
+        },
+        {
+          "expression": "glance-down",
+          "transitionMs": 500,
+          "holdMs": 5200,
+          "referenceExpression": "01"
+        },
+        {
+          "expression": "gentle-down-left",
+          "transitionMs": 500,
+          "holdMs": 5200,
+          "referenceExpression": "19"
+        },
+        {
+          "expression": "focused-left",
+          "transitionMs": 500,
+          "holdMs": 5200,
+          "referenceExpression": "16"
+        },
+        {
+          "expression": "skeptical-left",
+          "transitionMs": 500,
+          "holdMs": 5200,
+          "referenceExpression": "14"
+        },
+        {
+          "expression": "playful-right",
+          "transitionMs": 500,
+          "holdMs": 5200,
+          "referenceExpression": "17"
+        },
+        {
+          "expression": "skeptical-right",
+          "transitionMs": 500,
+          "holdMs": 5200,
+          "referenceExpression": "05"
         }
       ],
       "intervalRangeMs": [
         3000,
         10000
-      ]
+      ],
+      "selectionMode": "shuffle"
     },
     "listening": {
       "transitionMs": 500,
@@ -362,6 +405,10 @@
       "intervalRangeMs": [
         3000,
         10000
+      ],
+      "startExpressions": [
+        "skeptical-left",
+        "skeptical-right"
       ]
     },
     "speaking": {

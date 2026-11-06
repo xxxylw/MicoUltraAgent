@@ -45,7 +45,11 @@ assert.throws(()=>validateDefinition({...definition,version:2}));
 const malformed=structuredClone(definition);malformed.expressions.idle.yaw=Infinity;assert.throws(()=>validateDefinition(malformed));
 // Fixed-duration definitions remain supported.
 const fixedDefinition=structuredClone(definition);
-for(const state of ['idle','listening','thinking'])delete fixedDefinition.animations[state].intervalRangeMs;
+for(const state of ['idle','listening','thinking']) {
+  delete fixedDefinition.animations[state].intervalRangeMs;
+  delete fixedDefinition.animations[state].selectionMode;
+  delete fixedDefinition.animations[state].startExpressions;
+}
 // Every state owns its expression timeline; transitions and loop wrap remain continuous.
 for(const state of ['idle','listening','thinking']) {
   const player=new FaceEngine(fixedDefinition,0);player.setState(state,0);
@@ -76,13 +80,19 @@ for(const state of ['idle','listening','thinking']) {
 // Random intervals vary on every occurrence, including later loops, with bounded caching.
 for(const state of ['idle','listening','thinking']) {
   const player=new FaceEngine(definition,0);player.setState(state,0);
-  const steps=definition.animations[state].steps,intervals=[];
+  const animation=definition.animations[state],steps=animation.steps,intervals=[],selected=[];
+  const first=player.playback(0).expression,offset=steps.findIndex(s=>s.expression===first);
+  if(state==='thinking')assert(['skeptical-left','skeptical-right'].includes(first));
   let time=0;
   for(let index=0;index<steps.length*35;index++) {
     const current=player.playback(time);
     assert.equal(current.stepIndex,index%steps.length);
     assert.equal(current.cycle,Math.floor(index/steps.length));
-    assert.equal(current.expression,steps[current.stepIndex].expression);
+    if(animation.selectionMode==='shuffle') {
+      assert(steps.some(s=>s.expression===current.expression));
+      if(selected.length)assert.notEqual(current.expression,selected.at(-1),'Idle repeated adjacent expressions');
+    } else assert.equal(current.expression,steps[(offset+index)%steps.length].expression);
+    selected.push(current.expression);
     assert(current.durationMs>=3000&&current.durationMs<=10000);
     assert.equal(current.holdMs+500,current.durationMs);
     intervals.push(current.durationMs);
@@ -92,6 +102,7 @@ for(const state of ['idle','listening','thinking']) {
     for(const key of Object.keys(before))assert(Math.abs(before[key]-after[key])<0.01,'Random boundary jumped');
     time+=current.durationMs;
   }
+  if(state==='idle')for(let at=0;at<selected.length;at+=9)assert.equal(new Set(selected.slice(at,at+9)).size,9,'Idle omitted a reusable expression');
   assert(new Set(intervals).size>steps.length*10,'Expression timing repeats too much');
   assert(Math.min(...intervals)<4000&&Math.max(...intervals)>9000,'Random range is not used');
   const later=player.sample(86400111),past=player.sample(100);
@@ -101,6 +112,20 @@ for(const state of ['idle','listening','thinking']) {
   const at=player.at;player.setState(state,10000);assert.equal(player.at,at);
   const pose=player.pose(2000);player.setState('error',2000);assert.deepEqual(player.pose(2000),pose);
 }
+const thinkingStarts=new Set(),idleStarts=new Set();
+for(let time=0;time<100;time++) {
+  const player=new FaceEngine(definition,time);
+  idleStarts.add(player.playback(time).expression);
+  player.setState('thinking',time+1000);
+  const first=player.playback(time+1000).expression;
+  assert(['skeptical-left','skeptical-right'].includes(first));thinkingStarts.add(first);
+}
+assert.equal(thinkingStarts.size,2,'Thinking always starts from the same side');
+assert.equal(idleStarts.size,9,'Idle initial sampling does not cover all nine expressions');
+const badStart=structuredClone(definition);badStart.animations.thinking.startExpressions=['missing'];
+assert.throws(()=>validateDefinition(badStart));
+const badSelection=structuredClone(definition);badSelection.animations.idle.selectionMode='unknown';
+assert.throws(()=>validateDefinition(badSelection));
 const badRange=structuredClone(definition);badRange.animations.idle.intervalRangeMs=[10000,3000];
 assert.throws(()=>validateDefinition(badRange));
 const shortRange=structuredClone(definition);shortRange.animations.idle.intervalRangeMs=[100,400];

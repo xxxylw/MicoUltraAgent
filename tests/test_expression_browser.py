@@ -94,6 +94,9 @@ async def main():
                     await asyncio.sleep(.4)
                     assert await js(f'window.micoDisplay.getMetrics().state === {json.dumps(state)}')
                     assert await js("['left','right','mouth'].every(id=>document.getElementById(id).getAttribute('d').length>100)")
+                    if state == 'thinking':
+                        current = await js('window.micoDisplay.getMetrics().expression')
+                        assert current in ['skeptical-left', 'skeptical-right']
                     await shot(f'{state}.png')
                 await js("document.querySelector('[data-state=idle]').click();document.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}));document.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}));document.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}));")
                 await asyncio.sleep(.4)

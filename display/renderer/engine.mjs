@@ -37,6 +37,10 @@ export function validateDefinition(d) {
       if (anim.intervalRangeMs !== undefined && (!Array.isArray(anim.intervalRangeMs) || anim.intervalRangeMs.length!==2 ||
         anim.intervalRangeMs.some(v=>!Number.isInteger(v)) || anim.intervalRangeMs[0]<1000 ||
         anim.intervalRangeMs[1]>30000 || anim.intervalRangeMs[0]>anim.intervalRangeMs[1])) throw Error('Invalid expression interval range');
+      if (anim.selectionMode!==undefined && !['sequence','shuffle'].includes(anim.selectionMode)) throw Error('Invalid expression selection mode');
+      if (anim.startExpressions!==undefined && (!Array.isArray(anim.startExpressions) || !anim.startExpressions.length ||
+        anim.selectionMode==='shuffle' || new Set(anim.startExpressions).size!==anim.startExpressions.length ||
+        anim.startExpressions.some(key=>!anim.steps.some(s=>s.expression===key)))) throw Error('Invalid starting expressions');
       for (const step of anim.steps) {
         if (!step || typeof step.expression !== 'string' || !Object.prototype.hasOwnProperty.call(d.expressions,step.expression) ||
           !Number.isInteger(step.holdMs) || step.holdMs < 100 || step.holdMs > 30000 ||
@@ -155,13 +159,39 @@ function randomIntervals(count,min,max,seed,block) {
   return values;
 }
 
+function shuffledOrder(count,seed,bag) {
+  const order=Array.from({length:count},(_,i)=>i);
+  for(let i=count-1;i>0;i--) {
+    const j=Math.floor(hash(seed+Math.imul(bag,9173)+Math.imul(i,97))*(i+1));
+    [order[i],order[j]]=[order[j],order[i]];
+  }
+  return order;
+}
+function selectStep(timeline,occurrence,seed) {
+  const count=timeline.steps.length;
+  if(timeline.selectionMode==='shuffle') {
+    if(count<3)return ((occurrence+Math.floor(hash(seed)*count))%count+count)%count;
+    const bag=Math.floor(occurrence/count),slot=((occurrence%count)+count)%count;
+    const order=shuffledOrder(count,seed,bag);
+    // Swapping the first two never changes the last item, so the previous bag
+    // can be checked without replaying earlier bags or keeping a growing history.
+    if(bag>0 && order[0]===shuffledOrder(count,seed,bag-1)[count-1])
+      [order[0],order[1]]=[order[1],order[0]];
+    return order[slot];
+  }
+  const starts=timeline.startExpressions;
+  const offset=starts?timeline.steps.findIndex(s=>s.expression===starts[Math.floor(hash(seed+571)*starts.length)]):0;
+  return ((occurrence+offset)%count+count)%count;
+}
+
 export class FaceEngine {
   constructor(definition, now=0) {
     this.definition=validateDefinition(definition);
     this.timelines=Object.fromEntries(STATES.map(state=>{
       const steps=this.definition.animations[state].steps;
       return [state,steps?{steps,totalMs:steps.reduce((sum,s)=>sum+s.transitionMs+s.holdMs,0),
-        range:this.definition.animations[state].intervalRangeMs,cache:null}:null];
+        range:this.definition.animations[state].intervalRangeMs,selectionMode:this.definition.animations[state].selectionMode,
+        startExpressions:this.definition.animations[state].startExpressions,cache:null}:null];
     }));
     this.state='idle';this.at=now;this.origin=null;this.gaze=null;this.gazeFrom={x:0,y:0,mix:0};this.gazeAt=now;
   }
@@ -185,21 +215,23 @@ export class FaceEngine {
     const elapsed=Math.max(0,now-this.at);
     let cycle=Math.floor(elapsed/timeline.totalMs),local=elapsed%timeline.totalMs;
     let durations=null,block=0,count=timeline.steps.length;
+    const seed=Math.floor(this.at)^Math.imul(STATES.indexOf(this.state)+1,65537);
     if(timeline.range) {
       count=timeline.steps.length*16;
       const [min,max]=timeline.range,blockMs=count*(min+max)/2;
       block=Math.floor(elapsed/blockMs);local=elapsed%blockMs;
-      const seed=Math.floor(this.at)^Math.imul(STATES.indexOf(this.state)+1,65537);
       if(!timeline.cache||timeline.cache.block!==block||timeline.cache.seed!==seed)
         timeline.cache={block,seed,durations:randomIntervals(count,min,max,seed,block)};
       durations=timeline.cache.durations;
     }
     for(let index=0;index<count;index++) {
-      const i=index%timeline.steps.length,step=timeline.steps[i];
+      const i=index%timeline.steps.length;
+      const occurrence=durations?block*count+index:cycle*timeline.steps.length+index;
+      const selected=selectStep(timeline,occurrence,seed),step=timeline.steps[selected];
       const duration=durations?durations[index]:step.transitionMs+step.holdMs;
       if(durations)cycle=block*16+Math.floor(index/timeline.steps.length);
       if(local<duration) {
-        return {expression:step.expression,previous:timeline.steps[(i+timeline.steps.length-1)%timeline.steps.length].expression,
+        return {expression:step.expression,previous:timeline.steps[selectStep(timeline,occurrence-1,seed)].expression,
           referenceExpression:step.referenceExpression??null,stepIndex:i,stepCount:timeline.steps.length,cycle,durationMs:duration,remainingMs:duration-local,holdMs:duration-step.transitionMs,progress:clamp(local/step.transitionMs,0,1)};
       }
       local-=duration;

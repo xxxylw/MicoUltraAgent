@@ -54,12 +54,18 @@ async def main():
                 await asyncio.sleep(.05)
             else:
                 raise RuntimeError('Renderer did not initialize')
+            definition = json.loads((Path(__file__).resolve().parents[1] / 'display/renderer/face.json').read_text())
             preview = await js('!document.getElementById("preview").hidden')
             if preview:
                 for state in ['idle', 'listening', 'thinking', 'speaking', 'working', 'error']:
                     await js(f"document.querySelector('[data-state={state}]').click()")
                     await asyncio.sleep(.4)
                     assert await js(f'window.micoDisplay.getMetrics().state === {json.dumps(state)}')
+                    current = await js('window.micoDisplay.getMetrics()')
+                    if state == 'thinking':
+                        assert current['expression'] in definition['animations']['thinking']['startExpressions']
+                    if state == 'idle':
+                        assert current['expression'] in {s['expression'] for s in definition['animations']['idle']['steps']}
                     await shot(f'{state}.png')
                 await js("document.querySelector('[data-state=idle]').click()")
                 await asyncio.sleep(.4)
@@ -67,15 +73,28 @@ async def main():
                 definition = json.loads((Path(__file__).resolve().parents[1] / 'display/renderer/face.json').read_text())
                 for state in ['listening', 'thinking', 'idle']:
                     await js(f"document.querySelector('[data-state={state}]').click()")
-                    for step in definition['animations'][state]['steps']:
-                        expected = step['expression']
+                    animation = definition['animations'][state]
+                    steps = animation['steps']
+                    selected = []
+                    offset = 0
+                    for index in range(len(steps)):
                         for _ in range(260):
-                            if await js(f'window.micoDisplay.getMetrics().expression === {json.dumps(expected)}'):
+                            current = await js('window.micoDisplay.getMetrics()')
+                            if current['state'] == state and current['stepIndex'] == index:
                                 break
                             await asyncio.sleep(.05)
                         else:
-                            raise AssertionError(f'{state} did not reach {expected}')
-                        await asyncio.sleep(step['transitionMs']/1000 + .05)
+                            raise AssertionError(f'{state} did not reach step {index}')
+                        expected = current['expression']
+                        if index == 0:
+                            offset = next(i for i,step in enumerate(steps) if step['expression'] == expected)
+                            if state == 'thinking': assert expected in animation['startExpressions']
+                        if animation.get('selectionMode') == 'shuffle':
+                            assert expected not in selected
+                        else:
+                            assert expected == steps[(offset+index)%len(steps)]['expression']
+                        selected.append(expected)
+                        await asyncio.sleep(.55)
                         assert await js(f'window.micoDisplay.getMetrics().expression === {json.dumps(expected)}')
                         await shot(f'{state}-{expected}.png')
                 await js("document.querySelector('[data-state=idle]').click()")

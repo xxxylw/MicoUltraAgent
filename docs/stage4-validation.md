@@ -314,3 +314,10 @@ Web与投屏改由独立systemd用户临时服务持有，异常退出可重试�
 按用户要求，idle/listening/thinking的切换起点间隔改为3000～10000ms随机采样，包含500ms过渡；顺序不变，每轮新取值。采用有界随机时间块和可重现种子，随机访问与24小时采样不依赖此前帧数。测试覆盖范围、跨轮变化、连续边界、重复状态不重启、随机访问可重复性、缓存上限及非法区间拒收；保留固定时长定义兼容测试。新增display-code-map.md，说明电脑源码、Android外壳、RK APK/Assets以及接口归属。
 
 本次单元与浏览器检查通过，APK已更新到RK真实联网模式。只读采样观察到idle当前间隔9556ms，5秒内remaining减少约5000ms且步骤未被心跳重置，提交150帧。Web和投屏服务保持active，未重启语音Agent。
+
+
+### 2026-11-06：idle九项随机与thinking随机起点
+
+用户要求idle从9个可复用expression中抽取，thinking从skeptical-left或skeptical-right随机开始，并打开手选状态调试界面。实现selectionMode=shuffle和startExpressions；idle逐轮打乱并避免相邻重复，thinking旋转既有循环。3～10秒间隔及500ms过渡保持，speaking随机嘴形保持。
+
+单元检查覆盖九项候选的首项采样、每轮覆盖、无相邻重复、左右两种thinking起点、跨状态连续与旧固定顺序兼容；浏览器及RK基本检查通过。最终APK已在RK进入preview=true，手选按钮可见，idle实际候选数为9；本次5秒采样提交151帧。Web与投屏服务继续运行，表情当前为用户要求的离线调试模式。
