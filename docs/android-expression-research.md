@@ -145,3 +145,25 @@ HDMI 到货后先确认系统显示拓扑：
 当前仅借鉴编辑与运行分离、相对表情和数据驱动动画，不声明兼容上游 `.avatar.json`，不引入上游源码/素材/依赖。嘴部为自有参数扩展，不假设上游现成支持。若明确需要原样使用 Studio 导出：WebView + 本地打包 avatar-web/core 可作为单独候选，与原生适配比较；需验证实际 WebView 版本、离线资源、进程恢复、渲染性能与动画抢占。尚未选择或验证这条路线。
 
 本次只更新文档，未安装 APK、未部署编辑器、未在 RK 上验收。
+
+## RK3588S 性能风险分析（2026-11-06）
+
+结论为源码静态分析，尚无本板帧率、WebView版本、可用内存、温度或并发负载测量：不能保证 60fps，也没有证据证明单角色播放超出板端能力。当前主方案仍是借鉴分层、原生 Canvas 自行实现；因此参考工程完整 Studio 的体积不等于我们 RK 程序的负载。
+
+完整 Studio 留在开发电脑用于设计；若未来直接复用网页播放器，只部署本地 avatar-web/core 与一个角色定义，不部署 React 编辑器、导出面板和编辑辅助功能。core 与 web 可脱离 Studio 使用有[官方 README](https://github.com/smontlouis/bible-strong-avatar-lab/blob/main/packages/avatar-web/README.md)支持。
+
+### 已核查成本
+
+- web 预创建 SVG 节点，每帧更新属性；不是每帧重新挂载整个 DOM。播放状态驱动 requestAnimationFrame，暂停/停止可撤销回调。路径与颜色仍每帧写入，JS 几何、字符串分配、浏览器绘制均有成本。[web 源码](https://github.com/smontlouis/bible-strong-avatar-lab/blob/main/packages/avatar-web/src/index.ts)
+- 几何支持不同成本的主形体；附加节点要逐帧投影及求轮廓。简单脸不必启用复杂形体或附加节点。[geometry](https://github.com/smontlouis/bible-strong-avatar-lab/blob/main/packages/avatar-core/src/geometry.ts)
+- 当前 scene 调用未传 includeWire:false，geometry 默认生成 wirePaths，而 web 的 paint 不消费线框。实际复用时可先关闭这项无用计算；收益须实测，不预报百分比。[scene](https://github.com/smontlouis/bible-strong-avatar-lab/blob/main/packages/avatar-core/src/scene.ts)、[geometry](https://github.com/smontlouis/bible-strong-avatar-lab/blob/main/packages/avatar-core/src/geometry.ts)、[web](https://github.com/smontlouis/bible-strong-avatar-lab/blob/main/packages/avatar-web/src/index.ts)
+
+### 建议部署约束与验收
+
+单角色、固定外观、仅必要视线/眨眼/嘴形；先以实际屏幕分辨率、稳定30fps为基线，再评估60fps。六个状态代表可选配置，不意味着同时渲染六个角色。WebView候选需锁定运行时与资源，处理后台暂停、不可见停止绘制；不能把GPU存在当作JS计算自动获加速。降低像素数主要影响绘制/合成，不一定降低固定采样的几何计算成本。
+
+对相同画面分别测：表情单独运行；表情+AIUI摄像头/ASR/TTS；再加scrcpy；最后HDMI。这样区分动画抖动与投屏编码/传输延迟。每档至少观察30分钟，候选通过后补2小时持续运行与断网/重连/频繁切换。
+
+记录帧间隔P95/P99、CPU/内存趋势、温度/降频、状态到画面延迟与音频中断。30fps周期约33.3ms，动画CPU工作宜留明显余量；具体门槛在原型测量后确定，不把仅JS函数耗时当作完整显示时间。原生Canvas也需要同样验收，但可直接绘制少量几何并复用缓冲，避免通用三维投影与SVG字符串链路。
+
+推荐仍保留原生Canvas正式基线；如果用户需要Studio导出结果原样播放，再单独做精简WebView原型，以测量决定是否采用，不因静态分析直接重写或部署运行时。
