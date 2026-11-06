@@ -54,3 +54,9 @@ SDK32/Build Tools35/JDK21完成APK构建与签名校验。网络ADB读取RK为Lu
 FaceEngine(definition, now) 校验并复制本地定义；setState(state, now) 接受六状态，相同状态不重启；setGaze(targetOrNull, now) 接受归一化目标，释放时平滑恢复；sample(now) 返回 left/right/mouth 路径、颜色与当前状态，不读时钟、不请求网络、不改变业务状态。输入时间来自同一单调时钟；纯采样的可重复性以固定的状态变更历史为前提。
 
 角色参数包含左右眼独立宽度/开合/倾斜/纵向偏移、眼距、头部yaw/pitch/roll、微笑曲率和嘴部开合。参数取值基于l.jpg外观自行调节，参考上游相对基础脸的控制方式，不复制其默认角色或数值表。联网协议不携带这些视觉私有参数。未通过定义校验时显示明确启动故障并不发送应用回执；当前不支持在线更换定义或导入上游JSON。
+
+## 多expression循环（2026-11-06）
+
+根据用户指定的在线Animations，idle/listening/thinking分别包含2/3/5个expression。网络仍只传六状态；一个状态内部由本地时间轴推进，不能把每个expression作为新的业务状态上报。FaceEngine.playback(now)返回当前预设、步骤索引/数量、循环次数及过渡进度；sample附带预览诊断元数据，SVG绘制仍只消费路径和颜色。
+
+animations[state].steps为可选有界数组（1～32步）；每步引用经过校验的expressions库键，transitionMs为80～1500ms，holdMs为100～30000ms。首步使用进入状态时捕获的姿态过渡，后续步骤和循环边界在相邻预设之间平滑插值。speaking/working/error继续使用原有单预设和自身动画。重复状态保持时间轴；高优先级状态可随时中断，不能等待动画播完。参数与参考编号对应表见display/README.md。

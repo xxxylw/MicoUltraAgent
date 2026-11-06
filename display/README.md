@@ -98,3 +98,23 @@ bash scripts/mirror-expression.sh 10.42.0.50:5555
 ## 说话嘴形的幅度变化
 
 speaking采用有界的伪随机开合包络：每个节拍采样峰值、起止位置和顶点位置，少量节拍留作停顿；用平滑曲线连接。随机种子来自本轮进入时间，同一时间重复采样仍得到相同结果，不逐帧调用Math.random。mouthOpen控制最小开度，mouthAmplitude控制最大附加开度，periodMs控制基础节拍。当前为模拟说话节奏，尚未接入真实TTS音量包络。
+
+## idle/listening/thinking 的多表情序列
+
+2026-11-06核对 https://avatars.bible-strong.app/ 的当前发布数据（index-CWAgRcMJ.js），三个状态采用以下expression顺序与节奏；眼部参数按Mico基础脸比例独立适配，保留三维投影，嘴部仍使用本项目的微笑。
+
+| 状态 | 参考expression编号 | 每步保持 | 每步过渡 | 完整循环 |
+| --- | --- | --- | --- | --- |
+| idle | 00 → 08 | 5200ms | 500ms | 11400ms |
+| listening | 10 → 01 → 19 | 2300ms | 500ms | 8400ms |
+| thinking | 08 → 16 → 14 → 17 → 05 | 2300ms | 500ms | 14000ms |
+
+face.json 的 expressions 是可复用预设库；animations[state].steps 通过 expression 引用预设，保存 transitionMs、holdMs、referenceExpression，播放方式为loop。每步先过渡再保持；跨状态从当前合成姿态接续，循环末尾平滑回首步，同状态网络心跳不重启循环。预览底部显示参考expression编号、本地预设名和当前步骤。
+
+可额外检查RK实际时间序列：
+
+```bash
+/usr/bin/python3 tests/test_expression_rk.py --serial 10.42.0.50:5555 --sequences
+```
+
+此模式会在预览界面轮流播放三个状态、等待全部步骤并截图，最后停在idle；不会发语音或机器人指令。

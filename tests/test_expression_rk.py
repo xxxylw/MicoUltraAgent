@@ -14,6 +14,7 @@ async def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--adb', default='adb')
     parser.add_argument('--serial', required=True)
+    parser.add_argument('--sequences', action='store_true')
     parser.add_argument('--output', type=Path, default=Path('build/expression-rk'))
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
@@ -29,7 +30,7 @@ async def main():
     try:
         targets = json.load(urllib.request.urlopen(f'http://127.0.0.1:{port}/json', timeout=5))
         target = next(t for t in targets if t['type'] == 'page')
-        async with websockets.connect(target['webSocketDebuggerUrl'], proxy=None, max_size=8*1024*1024) as ws:
+        async with websockets.connect(target['webSocketDebuggerUrl'], proxy=None, max_size=8*1024*1024, ping_interval=None) as ws:
             ident = 0
             async def call(method, params=None):
                 nonlocal ident
@@ -62,6 +63,22 @@ async def main():
                     await shot(f'{state}.png')
                 await js("document.querySelector('[data-state=idle]').click()")
                 await asyncio.sleep(.4)
+            if preview and args.sequences:
+                definition = json.loads((Path(__file__).resolve().parents[1] / 'display/renderer/face.json').read_text())
+                for state in ['listening', 'thinking', 'idle']:
+                    await js(f"document.querySelector('[data-state={state}]').click()")
+                    for step in definition['animations'][state]['steps']:
+                        expected = step['expression']
+                        for _ in range(150):
+                            if await js(f'window.micoDisplay.getMetrics().expression === {json.dumps(expected)}'):
+                                break
+                            await asyncio.sleep(.05)
+                        else:
+                            raise AssertionError(f'{state} did not reach {expected}')
+                        await asyncio.sleep(step['transitionMs']/1000 + .05)
+                        assert await js(f'window.micoDisplay.getMetrics().expression === {json.dumps(expected)}')
+                        await shot(f'{state}-{expected}.png')
+                await js("document.querySelector('[data-state=idle]').click()")
             before = await js('window.micoDisplay.getMetrics()')
             await asyncio.sleep(5)
             after = await js('window.micoDisplay.getMetrics()')

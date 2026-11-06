@@ -3,7 +3,7 @@ export const STATES = Object.freeze(['idle', 'listening', 'thinking', 'speaking'
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const radians = v => v * Math.PI / 180;
 const fields = ['leftOpen', 'rightOpen', 'leftWidth', 'rightWidth', 'spacing', 'leftY', 'rightY', 'leftTilt', 'rightTilt', 'yaw', 'pitch', 'roll', 'smile', 'mouthOpen'];
-const blend = (a, b, t) => Object.fromEntries(fields.map(k => [k, a[k] + (b[k] - a[k]) * t]));
+const blend = (a, b, t) => t<=0?{...a}:t>=1?{...b}:Object.fromEntries(fields.map(k => [k, a[k] + (b[k] - a[k]) * t]));
 const ease = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
 
@@ -15,18 +15,31 @@ export function validateDefinition(d) {
   if (!a || !Array.isArray(a.radii) || a.radii.length !== 3 || a.radii.some(v => !Number.isFinite(v) || v < 0.5 || v > 1.2)) throw Error('Invalid surface');
   for (const [k,[lo,hi]] of Object.entries(limits)) if (!Number.isFinite(a[k]) || a[k] < lo || a[k] > hi) throw Error(`Invalid avatar ${k}`);
   for (const k of ['background','foreground']) if (!/^#[0-9a-f]{6}$/i.test(a[k])) throw Error('Invalid color');
-  for (const state of STATES) {
-    const e = d.expressions?.[state], anim = d.animations?.[state];
+  if (!d.expressions || typeof d.expressions !== 'object' || Object.keys(d.expressions).length > 64 ||
+      STATES.some(state => !d.expressions[state])) throw Error('Missing expression library');
+  for (const [key,e] of Object.entries(d.expressions)) {
+    if (!/^[a-z][a-z0-9-]{0,63}$/.test(key)) throw Error('Invalid expression key');
     if (!e || fields.some(k => !Number.isFinite(e[k]))) throw Error('Missing expression');
     for (const k of ['leftOpen','rightOpen']) if (e[k] < 0.05 || e[k] > 1.4) throw Error('Invalid eye openness');
-    for (const k of ['leftWidth','rightWidth','spacing']) if (e[k] < 0.5 || e[k] > 1.5) throw Error('Invalid eye scale');
-    for (const k of ['leftY','rightY']) if (Math.abs(e[k]) > 0.15) throw Error('Invalid eye offset');
+    for (const k of ['leftWidth','rightWidth','spacing']) if (e[k] < 0.5 || e[k] > 2.5) throw Error('Invalid eye scale');
+    for (const k of ['leftY','rightY']) if (Math.abs(e[k]) > 0.25) throw Error('Invalid eye offset');
     for (const k of ['leftTilt','rightTilt','yaw','pitch','roll']) if (Math.abs(e[k]) > 40) throw Error('Invalid pose angle');
     if (Math.abs(e.smile) > 1.5 || e.mouthOpen < 0 || e.mouthOpen > 0.15) throw Error('Invalid mouth');
+  }
+  for (const state of STATES) {
+    const anim=d.animations?.[state];
     if (!anim || !Number.isFinite(anim.transitionMs) || anim.transitionMs < 80 || anim.transitionMs > 1500 ||
         !Number.isFinite(anim.periodMs) || anim.periodMs < 200 || anim.periodMs > 20000 ||
         ['yawAmplitude','pitchAmplitude'].some(k => !Number.isFinite(anim[k]) || anim[k] < 0 || anim[k] > 5) ||
         !Number.isFinite(anim.mouthAmplitude) || anim.mouthAmplitude < 0 || anim.mouthAmplitude > 0.08) throw Error('Invalid animation');
+    if (anim.steps !== undefined) {
+      if (!Array.isArray(anim.steps) || !anim.steps.length || anim.steps.length > 32 || anim.playbackMode !== 'loop') throw Error('Invalid animation steps');
+      for (const step of anim.steps) {
+        if (!step || typeof step.expression !== 'string' || !Object.prototype.hasOwnProperty.call(d.expressions,step.expression) ||
+          !Number.isInteger(step.holdMs) || step.holdMs < 100 || step.holdMs > 30000 ||
+          !Number.isInteger(step.transitionMs) || step.transitionMs < 80 || step.transitionMs > 1500 || (step.referenceExpression !== undefined && !/^[0-9]{2}$/.test(step.referenceExpression))) throw Error('Invalid animation step');
+      }
+    }
   }
   return JSON.parse(JSON.stringify(d));
 }
@@ -124,6 +137,10 @@ export function speechEnvelopeAt(elapsed, periodMs, seed=73) {
 export class FaceEngine {
   constructor(definition, now=0) {
     this.definition=validateDefinition(definition);
+    this.timelines=Object.fromEntries(STATES.map(state=>{
+      const steps=this.definition.animations[state].steps;
+      return [state,steps?{steps,totalMs:steps.reduce((sum,s)=>sum+s.transitionMs+s.holdMs,0)}:null];
+    }));
     this.state='idle';this.at=now;this.origin=null;this.gaze=null;this.gazeFrom={x:0,y:0,mix:0};this.gazeAt=now;
   }
   setState(state,now) {
@@ -140,13 +157,32 @@ export class FaceEngine {
     const t=ease((now-this.gazeAt)/240),target=this.gaze||{x:0,y:0};
     return {x:this.gazeFrom.x+(target.x-this.gazeFrom.x)*t,y:this.gazeFrom.y+(target.y-this.gazeFrom.y)*t,mix:this.gazeFrom.mix+((this.gaze?1:0)-this.gazeFrom.mix)*t};
   }
+  playback(now) {
+    const timeline=this.timelines[this.state];
+    if(!timeline)return {expression:this.state,previous:this.state,stepIndex:0,stepCount:1,cycle:0,progress:1};
+    const elapsed=Math.max(0,now-this.at),cycle=Math.floor(elapsed/timeline.totalMs);
+    let local=elapsed%timeline.totalMs;
+    for(let i=0;i<timeline.steps.length;i++) {
+      const step=timeline.steps[i],duration=step.transitionMs+step.holdMs;
+      if(local<duration) {
+        return {expression:step.expression,previous:timeline.steps[(i+timeline.steps.length-1)%timeline.steps.length].expression,
+          referenceExpression:step.referenceExpression??null,stepIndex:i,stepCount:timeline.steps.length,cycle,progress:clamp(local/step.transitionMs,0,1)};
+      }
+      local-=duration;
+    }
+    throw Error('Invalid playback position');
+  }
   pose(now) {
-    const d=this.definition,e={...d.expressions[this.state]},a=d.animations[this.state];
+    const d=this.definition,a=d.animations[this.state],playback=this.playback(now);
+    const target=d.expressions[playback.expression];
+    const e=(playback.stepIndex===0&&playback.cycle===0)?{...target}:
+      blend(d.expressions[playback.previous],target,ease(playback.progress));
     const phase=(now-this.at)/a.periodMs*Math.PI*2;
     e.yaw+=Math.sin(phase)*a.yawAmplitude;
     e.pitch+=Math.sin(phase*0.73)*a.pitchAmplitude;
     e.mouthOpen+=a.mouthAmplitude*speechEnvelopeAt(now-this.at,a.periodMs,(Math.floor(this.at)^73));
-    return this.origin?blend(this.origin,e,ease((now-this.at)/a.transitionMs)):e;
+    const entryMs=a.steps?a.steps[0].transitionMs:a.transitionMs;
+    return this.origin?blend(this.origin,e,ease((now-this.at)/entryMs)):e;
   }
   sample(now) {
     if(!Number.isFinite(now))throw Error('Invalid sample time');
@@ -154,7 +190,8 @@ export class FaceEngine {
     const ambient=1-look.mix;
     const yaw=p.yaw*ambient+look.x*24,pitch=p.pitch*ambient+look.y*18;
     const q=orientation(yaw,pitch,p.roll),blink=blinkAt(now);
-    return {state:this.state,pose:p,background:a.background,foreground:a.foreground,
+    const active=this.playback(now);
+    return {state:this.state,expression:active.expression,referenceExpression:active.referenceExpression??null,stepIndex:active.stepIndex,stepCount:active.stepCount,pose:p,background:a.background,foreground:a.foreground,
       left:projectedPath(eyeOutline(-a.eyeSpacing/2*p.spacing,a.eyeY+p.leftY,a.eyeWidth*p.leftWidth,a.eyeHeight*p.leftOpen*blink,p.leftTilt),q,a),
       right:projectedPath(eyeOutline(a.eyeSpacing/2*p.spacing,a.eyeY+p.rightY,a.eyeWidth*p.rightWidth,a.eyeHeight*p.rightOpen*blink,p.rightTilt),q,a),
       mouth:projectedPath(mouthOutline(a,p),q,a)};
