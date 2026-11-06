@@ -889,15 +889,19 @@ class DialogueTests(unittest.TestCase):
 
     def test_request_timing_milestones_are_reported(self):
         """Log per-request latency milestones without forwarding reasoning text."""
+        self.greet()
         previous_lines = len((self.root / 'runtime.jsonl').read_text().splitlines())
-        self.ask()
+        greeting_turn = self.bridge.latest_agent['turn_id']
+        self.board.say('介绍一下自己')
+        self.wait(lambda: self.bridge.latest_agent['turn_id'] > greeting_turn)
+        turn = self.bridge.latest_agent['turn_id']
         self.wait(lambda: self.bridge.latest_model and self.bridge.latest_model['done'] and
-                  self.bridge.latest_model['turn_id'] == self.bridge.latest_agent['turn_id'])
+                  self.bridge.latest_model['turn_id'] == turn)
         self.wait(lambda: any(e.get('event') == 'model.timing' and e.get('milestone') == 'first_content' and
-                              e.get('turn_id') == self.bridge.latest_agent['turn_id']
+                              e.get('turn_id') == turn
                               for e in (json.loads(line) for line in (self.root / 'runtime.jsonl').read_text().splitlines()[previous_lines:])))
         events = [json.loads(line) for line in (self.root / 'runtime.jsonl').read_text().splitlines()[previous_lines:]]
-        timing = [e for e in events if e.get('event') == 'model.timing' and e.get('turn_id') == self.bridge.latest_agent['turn_id']]
+        timing = [e for e in events if e.get('event') == 'model.timing' and e.get('turn_id') == turn]
         self.assertEqual([e['milestone'] for e in timing], ['headers', 'first_event', 'first_content'])
         self.assertTrue(all(e['request_ms'] >= 0 and e['step'] == 1 for e in timing))
 

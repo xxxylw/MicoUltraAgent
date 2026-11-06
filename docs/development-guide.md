@@ -535,3 +535,5 @@ Downloads/MICOUltra_Materials有两份circle6包：带空格“circle6_1.3.0.fca
 GitHub push/PR检查复用Linux/Android构建工作流；版本tag经校验后构建、测试、签名并发布，发布签名已独立保存在加密Secrets，本机私有备份不入Git。发布只提供已支持的amd64和APK，没有声称ARM64、第二台实机、RK开机前台或整机冷启动验收通过。验证和Release链接以最终发布结果为准。
 
 发布前本地验证：GCC11 Release原生构建成功，21/21 CTest通过（完整对话约75秒）；DEB提取后的help/配置/离线运行、内容与维护脚本检查通过；调试APK与固定签名发布APK构建通过，证书指纹匹配且debuggable=false；附件SHA256清单验证通过；actionlint1.7.12验证三个工作流通过。实际安装及systemd切换由GitHub一次性runner执行，不在开发电脑安装软件包。
+
+首次GitHub CI中Android通过，Linux编译与20项CTest通过；对话延迟指标测试暴露跨轮次竞态：异步提交新提问后，等待条件可能仍匹配上一轮唤醒完成，随后用已变化的turn_id筛选出空列表。已改为先等新提问轮次出现，再固定该turn_id等待完成和指标，保留三项里程碑完整断言；本地独立重复10次均通过。修复后重新执行GitHub CI，未跳过失败测试。
