@@ -60,3 +60,9 @@ FaceEngine(definition, now) 校验并复制本地定义；setState(state, now) �
 根据用户指定的在线Animations，idle/listening/thinking分别包含2/3/5个expression。网络仍只传六状态；一个状态内部由本地时间轴推进，不能把每个expression作为新的业务状态上报。FaceEngine.playback(now)返回当前预设、步骤索引/数量、循环次数及过渡进度；sample附带预览诊断元数据，SVG绘制仍只消费路径和颜色。
 
 animations[state].steps为可选有界数组（1～32步）；每步引用经过校验的expressions库键，transitionMs为80～1500ms，holdMs为100～30000ms。首步使用进入状态时捕获的姿态过渡，后续步骤和循环边界在相邻预设之间平滑插值。speaking/working/error继续使用原有单预设和自身动画。重复状态保持时间轴；高优先级状态可随时中断，不能等待动画播完。参数与参考编号对应表见display/README.md。
+
+## 随机expression间隔（2026-11-06）
+
+animations[state].intervalRangeMs可选，表示两次切换起点之间的总时长范围，包含过渡；配置后优先于固定holdMs。当前idle/listening/thinking均为[3000,10000]，transitionMs仍为500。随机时长不改变expression顺序，重复状态不重置种子或时间轴。
+
+采样使用有界、可随机访问的带种子时间块，单步返回durationMs、holdMs、remainingMs；保留一个块缓存，缓存内容不影响重复采样的结果。间隔必须大于每步过渡，区间需递增、有界整数。此变更仅在本地渲染端，不改变WebSocket协议或Agent决策。

@@ -282,6 +282,10 @@
           "holdMs": 5200,
           "referenceExpression": "08"
         }
+      ],
+      "intervalRangeMs": [
+        3000,
+        10000
       ]
     },
     "listening": {
@@ -310,6 +314,10 @@
           "holdMs": 2300,
           "referenceExpression": "19"
         }
+      ],
+      "intervalRangeMs": [
+        3000,
+        10000
       ]
     },
     "thinking": {
@@ -350,6 +358,10 @@
           "holdMs": 2300,
           "referenceExpression": "05"
         }
+      ],
+      "intervalRangeMs": [
+        3000,
+        10000
       ]
     },
     "speaking": {

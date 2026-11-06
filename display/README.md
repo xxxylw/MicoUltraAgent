@@ -133,3 +133,11 @@ face.json 的 expressions 是可复用预设库；animations[state].steps 通过
 本次断线定位：电脑enp0s31f6报告NO-CARRIER，NetworkManager显示unavailable/carrier off，共享地址消失；5555、19199、9090均不可达。用户重新插好网线后链路恢复，激活既有MICOUltra-Shared，重连ADB并重新启动Web。前后相同连通性检查由失败转通过；真实控制/视频ready，摄像头HTTP200，桌面投屏窗口可见。此前投屏进程退出，但没有保留旧退出日志，不推断其精确退出信号。
 
 重连后的播放器初态仍为unknown。实际确认扬声器静音后在网页点击“确认设备已静音 / 播放空闲”，再说“你好米可”；此确认不由脚本代替，避免把未知播放状态当作已结束。
+
+## 代码交接与随机切换间隔
+
+其他agent查看或修改RK表情时，从[代码交接](../docs/display-code-map.md)定位源码与构建入口；RK安装的是电脑仓库打包的独立APK，assets/renderer下包含运行脚本。
+
+当前idle/listening/thinking配置intervalRangeMs=[3000,10000]，每次expression切换起点间隔在该区间取整毫秒采样，500ms过渡包含在间隔内；expression顺序保持。新一轮也重新取样，同状态心跳不重新计时。预览底部可查看本步间隔，getMetrics暴露expressionIntervalMs。
+
+随机时间轴使用带种子的、打乱顺序的互补时长块：每个时长均在设定范围内，块总时长固定，因此可直接定位任意时间；只缓存一个块，长期运行不积累定时器或历史数组。固定holdMs定义仍兼容。此前固定5.2/2.3秒的表格保留为参考站点原始节奏，不代表当前随机配置。

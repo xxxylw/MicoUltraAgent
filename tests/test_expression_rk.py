@@ -69,7 +69,7 @@ async def main():
                     await js(f"document.querySelector('[data-state={state}]').click()")
                     for step in definition['animations'][state]['steps']:
                         expected = step['expression']
-                        for _ in range(150):
+                        for _ in range(260):
                             if await js(f'window.micoDisplay.getMetrics().expression === {json.dumps(expected)}'):
                                 break
                             await asyncio.sleep(.05)
@@ -83,6 +83,8 @@ async def main():
             await asyncio.sleep(5)
             after = await js('window.micoDisplay.getMetrics()')
             assert after['frames'] > before['frames'], 'Renderer is not advancing'
+            if after['state'] in ['idle','listening','thinking']:
+                assert 3000 <= after['expressionIntervalMs'] <= 10000, 'Unexpected expression interval'
             assert await js("['left','right','mouth'].every(id => document.getElementById(id).getAttribute('d').length > 100)")
             await shot('current.png')
             result = {'preview': preview, 'before': before, 'after': after,

@@ -43,9 +43,12 @@ assert(longBlinks>0,'Blinking stopped after 15 minutes');
 for(let t=0;t<86400000;t+=6000)assert.equal(blinkAt(t-0.01),blinkAt(t),'Blink time block jumped');
 assert.throws(()=>validateDefinition({...definition,version:2}));
 const malformed=structuredClone(definition);malformed.expressions.idle.yaw=Infinity;assert.throws(()=>validateDefinition(malformed));
+// Fixed-duration definitions remain supported.
+const fixedDefinition=structuredClone(definition);
+for(const state of ['idle','listening','thinking'])delete fixedDefinition.animations[state].intervalRangeMs;
 // Every state owns its expression timeline; transitions and loop wrap remain continuous.
 for(const state of ['idle','listening','thinking']) {
-  const player=new FaceEngine(definition,0);player.setState(state,0);
+  const player=new FaceEngine(fixedDefinition,0);player.setState(state,0);
   const steps=definition.animations[state].steps;
   const total=steps.reduce((sum,s)=>sum+s.holdMs+s.transitionMs,0);
   let boundary=0;
@@ -70,6 +73,38 @@ for(const state of ['idle','listening','thinking']) {
   assert.deepEqual(player.pose(boundary-50),previous,'Error interrupted with a jump');
   assert.equal(player.sample(boundary+500).state,'error','Error waited for the sequence to finish');
 }
+// Random intervals vary on every occurrence, including later loops, with bounded caching.
+for(const state of ['idle','listening','thinking']) {
+  const player=new FaceEngine(definition,0);player.setState(state,0);
+  const steps=definition.animations[state].steps,intervals=[];
+  let time=0;
+  for(let index=0;index<steps.length*35;index++) {
+    const current=player.playback(time);
+    assert.equal(current.stepIndex,index%steps.length);
+    assert.equal(current.cycle,Math.floor(index/steps.length));
+    assert.equal(current.expression,steps[current.stepIndex].expression);
+    assert(current.durationMs>=3000&&current.durationMs<=10000);
+    assert.equal(current.holdMs+500,current.durationMs);
+    intervals.push(current.durationMs);
+    const held=time+501;
+    assert.deepEqual(player.pose(held),definition.expressions[current.expression]);
+    const before=player.pose(time+current.durationMs-0.01),after=player.pose(time+current.durationMs+0.01);
+    for(const key of Object.keys(before))assert(Math.abs(before[key]-after[key])<0.01,'Random boundary jumped');
+    time+=current.durationMs;
+  }
+  assert(new Set(intervals).size>steps.length*10,'Expression timing repeats too much');
+  assert(Math.min(...intervals)<4000&&Math.max(...intervals)>9000,'Random range is not used');
+  const later=player.sample(86400111),past=player.sample(100);
+  assert.deepEqual(player.sample(86400111),later,'Random timing depends on sampling history');
+  assert.deepEqual(player.sample(100),past);
+  assert(player.timelines[state].cache.durations.length<=512,'Random schedule cache grew without bounds');
+  const at=player.at;player.setState(state,10000);assert.equal(player.at,at);
+  const pose=player.pose(2000);player.setState('error',2000);assert.deepEqual(player.pose(2000),pose);
+}
+const badRange=structuredClone(definition);badRange.animations.idle.intervalRangeMs=[10000,3000];
+assert.throws(()=>validateDefinition(badRange));
+const shortRange=structuredClone(definition);shortRange.animations.idle.intervalRangeMs=[100,400];
+assert.throws(()=>validateDefinition(shortRange));
 const missingStep=structuredClone(definition);missingStep.animations.idle.steps[0].expression='missing';
 assert.throws(()=>validateDefinition(missingStep));
 const badStepTime=structuredClone(definition);badStepTime.animations.thinking.steps[0].holdMs=NaN;

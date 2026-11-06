@@ -308,3 +308,9 @@ Web 已重启加载 build/native-gcc11/micoultra-agent，/api/state HTTP 200 且
 用户反馈投屏断开并要求启动Web。实测ADB offline，投屏/Web/Agent进程均未运行；网口enp0s31f6为NO-CARRIER、共享地址缺失，RK三端口不可达。用户重新插好网线并确认供电后，恢复MICOUltra-Shared及ADB。启用私有display配置，保持模型凭据及robot.mode=disabled；Web以build/native-gcc11程序真实连接19199/9090，RK切换到真实表情端点。验证控制/视频ready、Web健康、摄像头HTTP200、投屏窗口可见。
 
 Web与投屏改由独立systemd用户临时服务持有，异常退出可重试；投屏脚本增加有界TCP ADB重连。运行环境的链路失败已有明确红/绿检查，未人为拔线重复中断用户语音联调。启动后的unknown播放状态保留，须实际静音后人工确认；本次不代替用户宣称语音交互与物理声画同步已验收。
+
+### 2026-11-06：expression随机切换间隔与代码交接
+
+按用户要求，idle/listening/thinking的切换起点间隔改为3000～10000ms随机采样，包含500ms过渡；顺序不变，每轮新取值。采用有界随机时间块和可重现种子，随机访问与24小时采样不依赖此前帧数。测试覆盖范围、跨轮变化、连续边界、重复状态不重启、随机访问可重复性、缓存上限及非法区间拒收；保留固定时长定义兼容测试。新增display-code-map.md，说明电脑源码、Android外壳、RK APK/Assets以及接口归属。
+
+本次单元与浏览器检查通过，APK已更新到RK真实联网模式。只读采样观察到idle当前间隔9556ms，5秒内remaining减少约5000ms且步骤未被心跳重置，提交150帧。Web和投屏服务保持active，未重启语音Agent。

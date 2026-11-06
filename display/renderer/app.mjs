@@ -53,8 +53,8 @@ function frame(time) {
       if(time-connectionAt>5000){invalidateConnection();connectionAt=time;scheduleReconnect();}
     }
     const draw=engine.sample(time);paint(draw);metrics.frames++;metrics.state=draw.state;
-    metrics.expression=draw.expression;metrics.referenceExpression=draw.referenceExpression;metrics.stepIndex=draw.stepIndex;metrics.stepCount=draw.stepCount;
-    if(!endpoint)elements['expression-step'].textContent=`${draw.referenceExpression?"expression-"+draw.referenceExpression+" · ":""}${draw.expression} · ${draw.stepIndex+1}/${draw.stepCount}`;
+    metrics.expression=draw.expression;metrics.referenceExpression=draw.referenceExpression;metrics.expressionIntervalMs=draw.intervalMs;metrics.expressionRemainingMs=draw.remainingMs;metrics.stepIndex=draw.stepIndex;metrics.stepCount=draw.stepCount;
+    if(!endpoint)elements['expression-step'].textContent=`${draw.referenceExpression?"expression-"+draw.referenceExpression+" · ":""}${draw.expression} · ${draw.stepIndex+1}/${draw.stepCount}${draw.intervalMs?" · "+(draw.intervalMs/1000).toFixed(1)+"s":""}`;
     if(pendingAck&&socket?.readyState===WebSocket.OPEN&&!receiver.expired(time)) {
       try { socket.send(JSON.stringify(receiver.ack())); }
       catch { socket.close(); }

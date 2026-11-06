@@ -34,10 +34,14 @@ export function validateDefinition(d) {
         !Number.isFinite(anim.mouthAmplitude) || anim.mouthAmplitude < 0 || anim.mouthAmplitude > 0.08) throw Error('Invalid animation');
     if (anim.steps !== undefined) {
       if (!Array.isArray(anim.steps) || !anim.steps.length || anim.steps.length > 32 || anim.playbackMode !== 'loop') throw Error('Invalid animation steps');
+      if (anim.intervalRangeMs !== undefined && (!Array.isArray(anim.intervalRangeMs) || anim.intervalRangeMs.length!==2 ||
+        anim.intervalRangeMs.some(v=>!Number.isInteger(v)) || anim.intervalRangeMs[0]<1000 ||
+        anim.intervalRangeMs[1]>30000 || anim.intervalRangeMs[0]>anim.intervalRangeMs[1])) throw Error('Invalid expression interval range');
       for (const step of anim.steps) {
         if (!step || typeof step.expression !== 'string' || !Object.prototype.hasOwnProperty.call(d.expressions,step.expression) ||
           !Number.isInteger(step.holdMs) || step.holdMs < 100 || step.holdMs > 30000 ||
           !Number.isInteger(step.transitionMs) || step.transitionMs < 80 || step.transitionMs > 1500 || (step.referenceExpression !== undefined && !/^[0-9]{2}$/.test(step.referenceExpression))) throw Error('Invalid animation step');
+        if (anim.intervalRangeMs && anim.intervalRangeMs[0]<=step.transitionMs) throw Error('Expression interval must exceed transition');
       }
     }
   }
@@ -134,12 +138,30 @@ export function speechEnvelopeAt(elapsed, periodMs, seed=73) {
   return peak*(progress<apex?ease(progress/apex):1-ease((progress-apex)/(1-apex)));
 }
 
+// Bounded random-access schedule: shuffled complementary interval pairs keep each
+// block duration known, while each interval is uniform within the configured range.
+// This avoids accumulating timers or walking every previous step after a long pause.
+function randomIntervals(count,min,max,seed,block) {
+  const values=[];
+  const base=seed^Math.imul(block,7919);
+  for(let i=0;i<count/2;i++) {
+    const value=min+Math.floor(hash(base+Math.imul(i,37))*(max-min+1));
+    values.push(value,min+max-value);
+  }
+  for(let i=values.length-1;i>0;i--) {
+    const j=Math.floor(hash(base+100003+Math.imul(i,53))*(i+1));
+    [values[i],values[j]]=[values[j],values[i]];
+  }
+  return values;
+}
+
 export class FaceEngine {
   constructor(definition, now=0) {
     this.definition=validateDefinition(definition);
     this.timelines=Object.fromEntries(STATES.map(state=>{
       const steps=this.definition.animations[state].steps;
-      return [state,steps?{steps,totalMs:steps.reduce((sum,s)=>sum+s.transitionMs+s.holdMs,0)}:null];
+      return [state,steps?{steps,totalMs:steps.reduce((sum,s)=>sum+s.transitionMs+s.holdMs,0),
+        range:this.definition.animations[state].intervalRangeMs,cache:null}:null];
     }));
     this.state='idle';this.at=now;this.origin=null;this.gaze=null;this.gazeFrom={x:0,y:0,mix:0};this.gazeAt=now;
   }
@@ -160,13 +182,25 @@ export class FaceEngine {
   playback(now) {
     const timeline=this.timelines[this.state];
     if(!timeline)return {expression:this.state,previous:this.state,stepIndex:0,stepCount:1,cycle:0,progress:1};
-    const elapsed=Math.max(0,now-this.at),cycle=Math.floor(elapsed/timeline.totalMs);
-    let local=elapsed%timeline.totalMs;
-    for(let i=0;i<timeline.steps.length;i++) {
-      const step=timeline.steps[i],duration=step.transitionMs+step.holdMs;
+    const elapsed=Math.max(0,now-this.at);
+    let cycle=Math.floor(elapsed/timeline.totalMs),local=elapsed%timeline.totalMs;
+    let durations=null,block=0,count=timeline.steps.length;
+    if(timeline.range) {
+      count=timeline.steps.length*16;
+      const [min,max]=timeline.range,blockMs=count*(min+max)/2;
+      block=Math.floor(elapsed/blockMs);local=elapsed%blockMs;
+      const seed=Math.floor(this.at)^Math.imul(STATES.indexOf(this.state)+1,65537);
+      if(!timeline.cache||timeline.cache.block!==block||timeline.cache.seed!==seed)
+        timeline.cache={block,seed,durations:randomIntervals(count,min,max,seed,block)};
+      durations=timeline.cache.durations;
+    }
+    for(let index=0;index<count;index++) {
+      const i=index%timeline.steps.length,step=timeline.steps[i];
+      const duration=durations?durations[index]:step.transitionMs+step.holdMs;
+      if(durations)cycle=block*16+Math.floor(index/timeline.steps.length);
       if(local<duration) {
         return {expression:step.expression,previous:timeline.steps[(i+timeline.steps.length-1)%timeline.steps.length].expression,
-          referenceExpression:step.referenceExpression??null,stepIndex:i,stepCount:timeline.steps.length,cycle,progress:clamp(local/step.transitionMs,0,1)};
+          referenceExpression:step.referenceExpression??null,stepIndex:i,stepCount:timeline.steps.length,cycle,durationMs:duration,remainingMs:duration-local,holdMs:duration-step.transitionMs,progress:clamp(local/step.transitionMs,0,1)};
       }
       local-=duration;
     }
@@ -191,7 +225,7 @@ export class FaceEngine {
     const yaw=p.yaw*ambient+look.x*24,pitch=p.pitch*ambient+look.y*18;
     const q=orientation(yaw,pitch,p.roll),blink=blinkAt(now);
     const active=this.playback(now);
-    return {state:this.state,expression:active.expression,referenceExpression:active.referenceExpression??null,stepIndex:active.stepIndex,stepCount:active.stepCount,pose:p,background:a.background,foreground:a.foreground,
+    return {state:this.state,expression:active.expression,referenceExpression:active.referenceExpression??null,stepIndex:active.stepIndex,stepCount:active.stepCount,intervalMs:active.durationMs??null,remainingMs:active.remainingMs??null,pose:p,background:a.background,foreground:a.foreground,
       left:projectedPath(eyeOutline(-a.eyeSpacing/2*p.spacing,a.eyeY+p.leftY,a.eyeWidth*p.leftWidth,a.eyeHeight*p.leftOpen*blink,p.leftTilt),q,a),
       right:projectedPath(eyeOutline(a.eyeSpacing/2*p.spacing,a.eyeY+p.rightY,a.eyeWidth*p.rightWidth,a.eyeHeight*p.rightOpen*blink,p.rightTilt),q,a),
       mouth:projectedPath(mouthOutline(a,p),q,a)};
