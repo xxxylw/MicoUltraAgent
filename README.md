@@ -77,9 +77,9 @@ Web 不再提供摄像头权限开关，模型默认可按需调用摄像头工�
 
 ## 版本管理
 
-本目录是独立的本地 Git 仓库，分支为 `main`，当前不配置远端。提交身份为 `qiruihuang <qirui.huang@flexiv.com>`，仅作用于本仓库。
+本目录是独立 Git 仓库，分支为 `main`，远端 `origin` 为私有仓库 [xxxylw/MicoUltraAgent](https://github.com/xxxylw/MicoUltraAgent)。上位机与 RK 源码放在同一个仓库，按运行端划分目录；具体分工见[双端代码组织](docs/directory-layout.md#双端代码与远端仓库)。提交身份为 `qiruihuang <qirui.huang@flexiv.com>`，仅作用于本仓库。
 
-跟踪源码、vendor 固定依赖包、测试、示例配置、构建脚本和文档；忽略旧 .deps 缓存、构建产物、日志、Python 缓存与私密配置。每次完成并验证修改后，使用 `git status`、`git diff` 检查，再提交为本地开发检查点。本地提交不是异机备份；远端同步待用户明确需要时再配置。
+跟踪源码、vendor 固定依赖包、测试、示例配置、构建脚本和文档；忽略旧 .deps 缓存、构建产物、日志、Python 缓存与私密配置。每次完成并验证修改后，使用 `git status`、`git diff` 检查，再提交为本地开发检查点。本地提交保存开发检查点；使用 `git push origin main` 同步到远端。源码版本共同管理，上位机运行包和 RK APK 分别构建、部署。
 
 ## 目标行为
 

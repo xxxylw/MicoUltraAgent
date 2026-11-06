@@ -22,6 +22,47 @@
 
 vendor/ 同时容纳头文件库和预编译 SDK 包；RDK/AMR 不携带实现源码。有独立使用示例时才建立 examples/，不预先建立空目录。当前没有替项目选择开源协议，因此没有新增 LICENSE。
 
+## 双端代码与远端仓库
+
+远端为私有仓库 [xxxylw/MicoUltraAgent](https://github.com/xxxylw/MicoUltraAgent)，默认分支main。一个仓库管理上位机与RK端，按运行位置区分源码，同一次协议变更可以包含两端实现与验证记录。现有根CMake、脚本和文档路径继续使用。
+
+```text
+MICOUltraAgent/
+├── src/、include/、internal/    # 上位机：C++ Agent、设备连接、显示通信
+├── web/                        # 上位机：语音/视频联调面板
+├── display/
+│   ├── renderer/               # RK：本地JS/SVG三维投影、动画、角色参数
+│   ├── android/                # RK：Android Manifest和Java WebView外壳
+│   └── README.md               # APK构建、安装、投屏与联调
+├── config/example.json         # 共享配置样例
+├── knowledge/                  # 上位机知识库
+├── tests/                      # C++、协议、浏览器及RK检查
+├── scripts/                    # 上位机构建、APK构建、部署辅助与投屏
+├── docs/                       # 跨端协议、架构、当前状态与验收
+└── vendor/                     # 当前固定离线依赖及许可证
+```
+
+| 内容 | 版本管理方式 |
+| --- | --- |
+| Agent、Web、RK渲染器、Android外壳 | 同一main分支，按功能提交，可一起修改和回退 |
+| 跨端接口 | display-interface.md及DisplayClient公开头文件；RK只消费语义快照 |
+| 第三方依赖 | 当前vendor固定包、manifest和校验清单随仓库保留 |
+| 电脑配置与设备地址/令牌 | config/local.json留在部署机器，仓库保存example.json |
+| RK已安装程序 | APK是部署结果，源码入口是display/；包名com.flexiv.mico.expression |
+| 上位机程序与APK制品 | build目录生成；正式交付使用同一Git提交构建并在Release分别附文件 |
+| 原始日志、SDK构建工具、调试签名 | logs、.deps、build保持本机忽略，源码推送范围由.gitignore控制 |
+
+新机器获取与构建入口：
+
+```bash
+git clone https://github.com/xxxylw/MicoUltraAgent.git MICOUltraAgent
+cd MICOUltraAgent
+```
+
+上位机按[构建工作流](build-workflow.md)编译C++并启动Web；RK APK按[显示程序](../display/README.md)构建和安装。同一仓库不要求两端部署在同一机器，也不要求每次APK参数修改都重启上位机。
+
+发布时用同一个Git tag/commit标识一套兼容版本，并分别记录协议版本、上位机运行包和APK版本。厂商AIUI/ControlService保持外部设备基线，当前仓库维护自己的Agent与表情APK；设备原始系统镜像和厂商安装包沿既有资料库管理。
+
 ## 本次迁移
 
 - apps/main.cpp → src/main.cpp。

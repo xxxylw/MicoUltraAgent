@@ -81,3 +81,10 @@ vendor 中的二进制已从 Git 忽略规则中豁免，随项目提交；不�
 - 这些是本机独立目录与运行包迁移验证，尚未在另一台物理机器验收。
 
 最终检查：编译依赖文件未引用系统的 Boost/JSON/fmt/spdlog/OpenSSL/zlib/Asio/Eigen 头文件；Web 已以 vendor 原生程序重启，语音/视觉 ready=true，JPEG 预览 HTTP 200。Git 对 vendor 关闭行尾转换，保持校验字节不变；所有静态/共享库均纳入版本管理。
+
+
+## 双端源码与发布
+
+GitHub私有仓库xxxylw/MicoUltraAgent共同维护上位机和RK表情源码，目录分工见[双端代码组织](directory-layout.md#双端代码与远端仓库)。上位机运行包按本页cmake --install生成；RK独立APK由scripts/build-expression-apk.sh生成。两者以同一Git提交构建，可以在同一个Release下分别提供Linux运行包与APK，并记录display协议版本。
+
+源码推送保留当前vendor离线依赖与完整提交历史。APK、构建目录、Android SDK、scrcpy工具、调试签名及运行日志继续留在忽略目录；机器私有配置由部署环境保管。发布产物另行生成和上传，不混入源码提交。
