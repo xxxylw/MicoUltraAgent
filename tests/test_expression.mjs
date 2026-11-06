@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {FaceEngine,STATES,orientation,rotate,surfacePoint,project,blinkAt,validateDefinition,projectedPath} from '../display/renderer/engine.mjs';
+import {FaceEngine,STATES,orientation,rotate,surfacePoint,project,blinkAt,validateDefinition,projectedPath,speechEnvelopeAt} from '../display/renderer/engine.mjs';
 import {PresentationReceiver} from '../display/renderer/protocol.mjs';
 const definition=JSON.parse(readFileSync(new URL('../display/renderer/face.json',import.meta.url)));
 const valid=(sequence=1,state='idle',epoch='test-epoch')=>JSON.stringify({type:'presentation.set',version:1,runtime_epoch:epoch,sequence,state,turn_id:'1',reason:'test',ttl_ms:4000,theme:'mico-face-v1',gaze:null});
@@ -43,4 +43,20 @@ assert(longBlinks>0,'Blinking stopped after 15 minutes');
 for(let t=0;t<86400000;t+=6000)assert.equal(blinkAt(t-0.01),blinkAt(t),'Blink time block jumped');
 assert.throws(()=>validateDefinition({...definition,version:2}));
 const malformed=structuredClone(definition);malformed.expressions.idle.yaw=Infinity;assert.throws(()=>validateDefinition(malformed));
+const peaks=[];
+let pauses=0;
+for(let beat=0;beat<40;beat++) {
+  let peak=0;
+  for(let step=0;step<=100;step++) {
+    const time=(beat+step/100)*430,value=speechEnvelopeAt(time,430);
+    assert(value>=0&&value<=1&&Number.isFinite(value),'Speech opening exceeded its bounds');
+    assert.equal(speechEnvelopeAt(time,430),value,'Speech motion depends on sampling history');
+    assert(Math.abs(value-speechEnvelopeAt(time+1,430))<0.03,'Speech pulse jumped');
+    peak=Math.max(peak,value);
+  }
+  if(peak===0)pauses++;else peaks.push(peak);
+}
+assert(pauses>0&&pauses<20,'Speech has no short pauses or too many');
+assert(Math.max(...peaks)-Math.min(...peaks)>0.4,'Speech opening amplitude is too regular');
+assert.notEqual(speechEnvelopeAt(170,430,13),speechEnvelopeAt(170,430,14),'Speech seeds do not vary');
 console.log('Expression geometry, transitions, long uptime, gaze and protocol checks passed');

@@ -292,3 +292,7 @@ Web 已重启加载 build/native-gcc11/micoultra-agent，/api/state HTTP 200 且
 网络ADB已安装独立com.flexiv.mico.expression包；RK回读LubanCat-4/Android12/WebView95/1920×1080。基础脸可见，C++离线端点到RK应用回执通过；5秒窗口提交151帧。未替换厂家AIUI服务，未启用或驱动机器人；未宣称真实语音同步、长期稳定性、完整并发负载或HDMI验收通过。完整接口、构建和验证命令见display-interface.md及../display/README.md。
 
 最终开发APK在RK上逐一切换六状态并保存截图（build/expression-rk），随后5秒采样提交150帧；截图采集本身会增加帧间隔，因此不将截图阶段最大间隔当纯渲染性能。官方scrcpy v5.0.1镜像已在电脑打开并确认窗口可见（1280×720，Mico RK Expression Preview）；结束测试后RK留在明确标识的离线idle预览，限时C++离线服务已退出，未修改本机真实对话配置。原完整21项回归通过，故障隔离/参数收尾后的4项定向回归和隔离浏览器检查均通过。
+
+### 2026-11-06：说话幅度变化
+
+按用户要求，将固定正弦嘴形改为有界随机节拍包络，变化峰值、开合时长与短暂停顿，保留连续过渡和时间采样可重复性。幅度上下限与40节拍变化/连续性测试通过；隔离浏览器检查通过，APK已更新到RK并完成六状态检查，投屏切至speaking供观察。当前不采样麦克风或TTS PCM，不宣称音频同步口型。

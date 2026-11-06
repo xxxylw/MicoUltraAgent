@@ -107,6 +107,20 @@ export function blinkAt(now, seed=19) {
   return Math.max(0.06,Math.min(pulse(elapsed),hash(block+seed+829)>0.8?pulse(elapsed-320):1));
 }
 
+// One bounded pulse per speech beat, with deterministic variation and silent beats.
+// Sampling never draws new random values, so frame rate cannot change the motion.
+export function speechEnvelopeAt(elapsed, periodMs, seed=73) {
+  const beat=Math.floor(elapsed/periodMs),local=elapsed/periodMs-beat;
+  const key=Math.imul(beat,17)+seed;
+  if(hash(key+3)<0.12)return 0;
+  const start=0.03+hash(key+7)*0.10,end=0.65+hash(key+11)*0.28;
+  const peak=0.22+hash(key+19)*0.78;
+  const progress=(local-start)/(end-start);
+  if(progress<=0||progress>=1)return 0;
+  const apex=0.28+hash(key+23)*0.22;
+  return peak*(progress<apex?ease(progress/apex):1-ease((progress-apex)/(1-apex)));
+}
+
 export class FaceEngine {
   constructor(definition, now=0) {
     this.definition=validateDefinition(definition);
@@ -131,7 +145,7 @@ export class FaceEngine {
     const phase=(now-this.at)/a.periodMs*Math.PI*2;
     e.yaw+=Math.sin(phase)*a.yawAmplitude;
     e.pitch+=Math.sin(phase*0.73)*a.pitchAmplitude;
-    e.mouthOpen+=a.mouthAmplitude*(0.5+0.5*Math.sin(phase));
+    e.mouthOpen+=a.mouthAmplitude*speechEnvelopeAt(now-this.at,a.periodMs,(Math.floor(this.at)^73));
     return this.origin?blend(this.origin,e,ease((now-this.at)/a.transitionMs)):e;
   }
   sample(now) {

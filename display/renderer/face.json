@@ -77,7 +77,7 @@
       "pitch": 0,
       "roll": 0,
       "smile": 1,
-      "mouthOpen": 0.035,
+      "mouthOpen": 0.005,
       "leftWidth": 1,
       "rightWidth": 1,
       "spacing": 1,
@@ -144,7 +144,7 @@
       "periodMs": 430,
       "yawAmplitude": 0.6,
       "pitchAmplitude": 0.35,
-      "mouthAmplitude": 0.045
+      "mouthAmplitude": 0.075
     },
     "working": {
       "transitionMs": 260,
