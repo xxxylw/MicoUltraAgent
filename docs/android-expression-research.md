@@ -93,3 +93,31 @@ HDMI 到货后先确认系统显示拓扑：
 对本项目的建议：借鉴参数化轮廓、独立眨眼/视线通道、可中断连续过渡、时间驱动的设计，用自己的双眼微笑脸几何和六种业务状态在原生 Android Canvas 实现。轮廓点插值要求端点数量及语义对应一致；简单脸先使用圆角矩形与贝塞尔嘴线，确有自由形变需求时再增加轮廓数据。业务状态数量与视觉表情数量不必一一对应，一个 listening 可包含多次自然眨眼和注视变化。
 
 这属于选型建议，尚未实现或在 RK 实机测量。参考工程的角色数据不直接纳入本项目。
+
+## 指定参考 bloub 后的选型调整
+
+2026-11-06 用户明确指定 [jeremy-prt/bloub](https://github.com/jeremy-prt/bloub) 为参考，后续以此项目为主要动画架构参考，前文其他 GrokBot 项目仅保留为调研背景。bloub 是非官方视觉复现，不据此推定官方应用技术。
+
+### 保留的技术
+
+保留 Kotlin、原生 View/Canvas、系统帧调度、OkHttp WebSocket，以及 AgentRuntime 决定六状态、RK 本地动画的分工。bloub 的 Vue/TypeScript/SVG 是其网页实现；其动画核心不依赖 Vue 或内部时钟，因此没有必须把安卓端换成 WebView、Flutter 或 Rive 的理由。此结论是本项目工程选择。[bloub README](https://github.com/jeremy-prt/bloub/blob/main/README.md)、[核心源码](https://github.com/jeremy-prt/bloub/blob/main/src/bot/engine.ts)
+
+### 需要具体化的动画设计
+
+1. **确定性时间采样优先**：状态、视线等变更带本地单调时间；在固定的变更记录和种子下，`sample(t)` 不推进业务或随机状态，同一时间重复采样得到同一姿态。采样不自行读网络或系统时钟；外层帧调度传时间。bloub 的引擎存在显式 setter，并非完全没有状态，纯度指固定输入历史下的采样。[引擎源码](https://github.com/jeremy-prt/bloub/blob/main/src/bot/engine.ts)
+2. **缓动作为默认**：采用有明确持续时间、无过冲的缓动，不预设全局弹簧引擎；弹性仅在确有需要的局部动作加入。bloub 架构明确主要转场用 ease-out，弹簧式效果只在局部使用。此前其他参考工程的弹簧方案不应混称为 bloub 的实现。[架构](https://github.com/jeremy-prt/bloub/blob/main/docs/architecture.md)
+3. **连续打断**：连续切换发生在过渡中时，捕获当前合成姿态作为新过渡起点。我们的双眼微笑脸可先统一从当前姿态过渡；若后续加入移动粒子等装饰，再区分旧动画继续运行和冻结起点，避免装饰在整个过渡中僵住。[转场实现](https://github.com/jeremy-prt/bloub/blob/main/src/bot/engine.ts)
+4. **视线独立于表情**：表情控制眼睛形状；外部目标控制注视方向，二者在核心统一合成。有人脸注视目标时降低自动游移，目标失效后平滑回到自然视线。不能让模型状态切换重置注视目标。[Look 和 setLook](https://github.com/jeremy-prt/bloub/blob/main/src/bot/engine.ts)
+5. **姿态与绘图分离**：Kotlin 核心输出数值形式 FacePose/FaceFrame，Canvas 将其转成 Path/Matrix；无需仿照 SVG 输出字符串。双眼和嘴部优先用归一化几何，若将来增加整体形态变化再考虑对应轮廓采样。
+
+### 不应直接搬入的细节
+
+- bloub 的 `face.ts` 用固定种子预生成约 900 秒范围内的自动眨眼时刻，blinkLid 查询这张表；照搬后该时间范围结束就没有后续自动眨眼。机器人需无限期、确定性地生成后续时间段的眨眼安排，并验证分段边界连续，不能只把 900 改成一个更大的常数。[face.ts](https://github.com/jeremy-prt/bloub/blob/main/src/bot/face.ts)
+- 球形身体、径向轮廓、遮罩眼洞、轨道和形态纠偏表服务于 bloub 的角色造型。我们当前是黑底白色双眼和嘴部，不需要为了参考它增加这些功能；以后改变角色造型时再单独选用。[架构](https://github.com/jeremy-prt/bloub/blob/main/docs/architecture.md)
+- 参考项目的视觉状态不替换本项目六种业务状态。RK 本地为六状态定义自己的动画节奏；idle/listening 可有多种轻微变化，不要求协议增加表情 ID。
+
+### 具体实施顺序
+
+先实现可注入时间和种子的纯 Kotlin 动画核心，搭配 Canvas 离线六状态和 scrcpy；验证固定时刻采样一致、快速连续切换、超过 15 分钟及更长时间的眨眼、注视目标更新和可见性恢复。随后接网络快照/TTL/重连，再接 Agent 的真实事件。该顺序与现有架构兼容，暂不更换运行框架，不引入 bloub 作为安卓运行依赖。
+
+本节为源码核查后的设计建议；尚未移植代码或实机验证。
