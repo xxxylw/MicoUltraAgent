@@ -118,3 +118,18 @@ face.json 的 expressions 是可复用预设库；animations[state].steps 通过
 ```
 
 此模式会在预览界面轮流播放三个状态、等待全部步骤并截图，最后停在idle；不会发语音或机器人指令。
+
+## 真实语音联调与服务保活（2026-11-06）
+
+本机已启用私有config/local.json的display，监听机器人共享网卡10.42.0.1:8766，令牌保存在私有配置和RK应用私有设置中；模型与TTS凭据未改，robot.mode保持disabled。RK已从离线预览切换到真实Agent快照，预览按钮隐藏。
+
+当前使用可回收的systemd用户临时服务，使Web与投屏不依附工具终端：
+
+- micoultra-web-live.service：运行web/server.py及其唯一C++子进程，面板http://127.0.0.1:8765/。
+- micoultra-mirror-live.service：运行scripts/mirror-expression.sh，镜像RK当前画面。
+
+两项设置Restart=on-failure、RestartSec=3，不是开机自启。投屏脚本启动时会有界尝试重新连接指定TCP ADB。用户正常关闭投屏窗口不会强行弹回；网络异常退出由服务重试。可用systemctl --user status/restart/stop加上述服务名管理，日志用journalctl --user -u 服务名查看。关闭浏览器标签页不会停止Web或Agent。
+
+本次断线定位：电脑enp0s31f6报告NO-CARRIER，NetworkManager显示unavailable/carrier off，共享地址消失；5555、19199、9090均不可达。用户重新插好网线后链路恢复，激活既有MICOUltra-Shared，重连ADB并重新启动Web。前后相同连通性检查由失败转通过；真实控制/视频ready，摄像头HTTP200，桌面投屏窗口可见。此前投屏进程退出，但没有保留旧退出日志，不推断其精确退出信号。
+
+重连后的播放器初态仍为unknown。实际确认扬声器静音后在网页点击“确认设备已静音 / 播放空闲”，再说“你好米可”；此确认不由脚本代替，避免把未知播放状态当作已结束。

@@ -19,5 +19,9 @@ if [[ ! -x "$scrcpy_binary" ]] && ! command -v "$scrcpy_binary" >/dev/null 2>&1;
   echo 'scrcpy not found; set SCRCPY_BIN or install the official Linux build.' >&2
   exit 1
 fi
+# Reconnect a known TCP device after a temporary cable/network interruption.
+if [[ "$rk_serial" == *:* ]]; then
+  timeout 8 "$adb_binary" connect "$rk_serial" >/dev/null 2>&1 || true
+fi
 exec env ADB="$adb_binary" "$scrcpy_binary" --serial "$rk_serial" --no-audio \
   --max-size=1280 --max-fps=30 --video-bit-rate=2M --window-title='Mico RK Expression Preview'

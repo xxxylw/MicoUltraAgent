@@ -302,3 +302,9 @@ Web 已重启加载 build/native-gcc11/micoultra-agent，/api/state HTTP 200 且
 用户指定以avatars.bible-strong.app中Animations下的expression为参考。已核对在线发布数据，idle采用00→08，listening采用10→01→19，thinking采用08→16→14→17→05；保持时间分别5200/2300/2300ms，每步500ms过渡。几何参数按现有Mico脸独立适配，代码不引入上游运行时。
 
 本地引擎增加共享expression库、steps时间轴、循环与步骤诊断显示。单元验证每个步骤及三个循环、循环边界连续、中途error打断、重复状态不重启、缺失引用/非法时长拒收；原说话随机嘴形测试保留并通过。浏览器渲染、状态过期及重连检查通过。最终APK已在RK上完成三个状态全部10个步骤的实际时间检查与截图（build/expression-rk）；5秒采样提交150帧，当前留在idle循环预览。首次长截图检查的调试连接中断，应用无异常日志；关闭CDP客户端协议ping后完整复测通过，不将首次中断记作通过。
+
+### 2026-11-06：恢复投屏与真实语音联调入口
+
+用户反馈投屏断开并要求启动Web。实测ADB offline，投屏/Web/Agent进程均未运行；网口enp0s31f6为NO-CARRIER、共享地址缺失，RK三端口不可达。用户重新插好网线并确认供电后，恢复MICOUltra-Shared及ADB。启用私有display配置，保持模型凭据及robot.mode=disabled；Web以build/native-gcc11程序真实连接19199/9090，RK切换到真实表情端点。验证控制/视频ready、Web健康、摄像头HTTP200、投屏窗口可见。
+
+Web与投屏改由独立systemd用户临时服务持有，异常退出可重试；投屏脚本增加有界TCP ADB重连。运行环境的链路失败已有明确红/绿检查，未人为拔线重复中断用户语音联调。启动后的unknown播放状态保留，须实际静音后人工确认；本次不代替用户宣称语音交互与物理声画同步已验收。
