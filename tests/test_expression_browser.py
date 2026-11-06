@@ -97,6 +97,11 @@ async def main():
                     if state == 'thinking':
                         current = await js('window.micoDisplay.getMetrics().expression')
                         assert current in ['skeptical-left', 'skeptical-right']
+                    if state == 'working':
+                        current = await js('window.micoDisplay.getMetrics()')
+                        assert current['stepCount'] == 5
+                        assert current['expression'] in ['attentive-left','glance-down','focused-left','skeptical-left','skeptical-right']
+                        assert 3000 <= current['expressionIntervalMs'] <= 10000
                     await shot(f'{state}.png')
                 await js("document.querySelector('[data-state=idle]').click();document.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}));document.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}));document.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}));")
                 await asyncio.sleep(.4)

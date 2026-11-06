@@ -138,15 +138,24 @@ face.json 的 expressions 是可复用预设库；animations[state].steps 通过
 
 其他agent查看或修改RK表情时，从[代码交接](../docs/display-code-map.md)定位源码与构建入口；RK安装的是电脑仓库打包的独立APK，assets/renderer下包含运行脚本。
 
-当前idle/listening/thinking配置intervalRangeMs=[3000,10000]，每次expression切换起点间隔在该区间取整毫秒采样，500ms过渡包含在间隔内；expression选择由selectionMode和startExpressions决定。新一轮也重新取样，同状态心跳不重新计时。预览底部可查看本步间隔，getMetrics暴露expressionIntervalMs。
+当前idle/listening/thinking/working配置intervalRangeMs=[3000,10000]，每次expression切换起点间隔在该区间取整毫秒采样，500ms过渡包含在间隔内；expression选择由selectionMode和startExpressions决定。新一轮也重新取样，同状态心跳不重新计时。预览底部可查看本步间隔，getMetrics暴露expressionIntervalMs。
 
 随机时间轴使用带种子的、打乱顺序的互补时长块：每个时长均在设定范围内，块总时长固定，因此可直接定位任意时间；只缓存一个块，长期运行不积累定时器或历史数组。固定holdMs定义仍兼容。此前固定5.2/2.3秒的表格保留为参考站点原始节奏，不代表当前随机配置。
 
 
 ## 当前expression选择策略
 
-- idle的steps池包含全部9个可复用预设，selectionMode=shuffle；每轮打乱9个预设，逐个取出，轮次边界也避免相邻重复。每个切换间隔仍为3～10秒，包含500ms过渡。
+- idle与working使用各自的steps池，selectionMode=shuffle；每轮打乱候选，逐个取出，轮次边界也避免相邻重复。每个切换间隔为3～10秒，包含500ms过渡。分配见下表。
 - thinking的startExpressions为skeptical-left、skeptical-right；每次进入时随机选一个作为循环起点，再沿既有5步循环继续，时间同样为3～10秒。
 - listening仍沿原3步顺序，speaking随机嘴形保持原行为。
 
+| 状态 | 候选expression | 观感 |
+| --- | --- | --- |
+| idle | glance-up-right、curious-left、attentive-left、glance-down、gentle-down-left、playful-right | 自然、好奇、轻松 |
+| working | attentive-left、glance-down、focused-left、skeptical-left、skeptical-right | 注视、专注、思考 |
+
+attentive-left与glance-down为两个状态共用。两池并集覆盖9个可复用expression。
+
 预览用`adb shell am start -n com.flexiv.mico.expression/.MainActivity --ez preview true`启动；底部六按钮手选状态，并显示当前expression编号、步骤和本步时长。此模式由本地按钮驱动；Web语音服务可以继续运行。恢复真实同步时按上文配置endpoint重新启动Activity。
+
+调试检查可使用 `tests/test_expression_rk.py --serial 10.42.0.50:5555 --leave-state working`，检查后停在working预览；该选项仅在离线预览中操作状态按钮。

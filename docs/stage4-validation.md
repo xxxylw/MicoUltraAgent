@@ -321,3 +321,10 @@ Web与投屏改由独立systemd用户临时服务持有，异常退出可重试�
 用户要求idle从9个可复用expression中抽取，thinking从skeptical-left或skeptical-right随机开始，并打开手选状态调试界面。实现selectionMode=shuffle和startExpressions；idle逐轮打乱并避免相邻重复，thinking旋转既有循环。3～10秒间隔及500ms过渡保持，speaking随机嘴形保持。
 
 单元检查覆盖九项候选的首项采样、每轮覆盖、无相邻重复、左右两种thinking起点、跨状态连续与旧固定顺序兼容；浏览器及RK基本检查通过。最终APK已在RK进入preview=true，手选按钮可见，idle实际候选数为9；本次5秒采样提交151帧。Web与投屏服务继续运行，表情当前为用户要求的离线调试模式。
+
+
+### 2026-11-06：idle与working表情分池
+
+按用户授权分配9个可复用预设，idle使用6项轻松/好奇表情，working使用5项注视/专注/思考表情，attentive-left及glance-down重叠。两者按各自池逐轮打乱，避免相邻重复，3～10秒间隔包含500ms过渡。working接入同一时间轴，不改变Agent真实任务状态判定或thinking随机起点。
+
+单元检查扩展到working的固定定义兼容、随机时长、轮次覆盖、连续打断与缓存约束，并核对两池并集覆盖9项、交集为2项。浏览器与RK检查通过，APK已更新；RK回读working候选5项，本次当前间隔7777ms，5秒提交150帧。调试预览停在working，Web语音服务继续运行；按钮预览不触发机器人动作。

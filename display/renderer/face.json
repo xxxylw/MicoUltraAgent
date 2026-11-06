@@ -301,28 +301,10 @@
           "referenceExpression": "19"
         },
         {
-          "expression": "focused-left",
-          "transitionMs": 500,
-          "holdMs": 5200,
-          "referenceExpression": "16"
-        },
-        {
-          "expression": "skeptical-left",
-          "transitionMs": 500,
-          "holdMs": 5200,
-          "referenceExpression": "14"
-        },
-        {
           "expression": "playful-right",
           "transitionMs": 500,
           "holdMs": 5200,
           "referenceExpression": "17"
-        },
-        {
-          "expression": "skeptical-right",
-          "transitionMs": 500,
-          "holdMs": 5200,
-          "referenceExpression": "05"
         }
       ],
       "intervalRangeMs": [
@@ -419,11 +401,49 @@
       "mouthAmplitude": 0.075
     },
     "working": {
-      "transitionMs": 260,
+      "transitionMs": 500,
       "periodMs": 2200,
-      "yawAmplitude": 1.2,
-      "pitchAmplitude": 0.7,
-      "mouthAmplitude": 0
+      "yawAmplitude": 0,
+      "pitchAmplitude": 0,
+      "mouthAmplitude": 0,
+      "playbackMode": "loop",
+      "selectionMode": "shuffle",
+      "intervalRangeMs": [
+        3000,
+        10000
+      ],
+      "steps": [
+        {
+          "expression": "attentive-left",
+          "transitionMs": 500,
+          "holdMs": 5200,
+          "referenceExpression": "10"
+        },
+        {
+          "expression": "glance-down",
+          "transitionMs": 500,
+          "holdMs": 5200,
+          "referenceExpression": "01"
+        },
+        {
+          "expression": "focused-left",
+          "transitionMs": 500,
+          "holdMs": 5200,
+          "referenceExpression": "16"
+        },
+        {
+          "expression": "skeptical-left",
+          "transitionMs": 500,
+          "holdMs": 5200,
+          "referenceExpression": "14"
+        },
+        {
+          "expression": "skeptical-right",
+          "transitionMs": 500,
+          "holdMs": 5200,
+          "referenceExpression": "05"
+        }
+      ]
     },
     "error": {
       "transitionMs": 160,

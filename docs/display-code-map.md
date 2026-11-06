@@ -20,8 +20,8 @@
 
 - Android外壳使用系统WebView；实际引擎是APK assets中的独立JS/SVG。源码方法参考Bible Strong Avatar Lab，当前没有上游运行时依赖，也不兼容其.avatar.json。
 - 网络只传idle/listening/thinking/speaking/working/error；每个状态可包含多个expression，本地推进步骤和过渡。
-- idle/listening/thinking使用face.json的intervalRangeMs；切换起点间隔在3000～10000ms采样，包含500ms过渡。固定holdMs仍用于未配置随机区间的定义。
-- expression选择由face.json定义：idle使用9项shuffle；thinking在startExpressions中选一个起点，按旋转后的原循环播放。
+- idle/listening/thinking/working使用face.json的intervalRangeMs；切换起点间隔在3000～10000ms采样，包含500ms过渡。固定holdMs仍用于未配置随机区间的定义。
+- expression选择由face.json定义：idle与working使用各自shuffle池；thinking在startExpressions中选一个起点，按旋转后的原循环播放。
 - 说话嘴部目前是平滑伪随机包络；真实播放器BEGIN决定speaking，尚无TTS音频音量输入。
 - APK assets路径为assets/renderer/；RK安装路径用`adb shell pm path com.flexiv.mico.expression`查询。以电脑仓库为源码来源，APK和build目录作为产物。
 

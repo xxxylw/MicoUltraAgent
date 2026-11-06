@@ -45,13 +45,13 @@ assert.throws(()=>validateDefinition({...definition,version:2}));
 const malformed=structuredClone(definition);malformed.expressions.idle.yaw=Infinity;assert.throws(()=>validateDefinition(malformed));
 // Fixed-duration definitions remain supported.
 const fixedDefinition=structuredClone(definition);
-for(const state of ['idle','listening','thinking']) {
+for(const state of ['idle','listening','thinking','working']) {
   delete fixedDefinition.animations[state].intervalRangeMs;
   delete fixedDefinition.animations[state].selectionMode;
   delete fixedDefinition.animations[state].startExpressions;
 }
 // Every state owns its expression timeline; transitions and loop wrap remain continuous.
-for(const state of ['idle','listening','thinking']) {
+for(const state of ['idle','listening','thinking','working']) {
   const player=new FaceEngine(fixedDefinition,0);player.setState(state,0);
   const steps=definition.animations[state].steps;
   const total=steps.reduce((sum,s)=>sum+s.holdMs+s.transitionMs,0);
@@ -78,7 +78,7 @@ for(const state of ['idle','listening','thinking']) {
   assert.equal(player.sample(boundary+500).state,'error','Error waited for the sequence to finish');
 }
 // Random intervals vary on every occurrence, including later loops, with bounded caching.
-for(const state of ['idle','listening','thinking']) {
+for(const state of ['idle','listening','thinking','working']) {
   const player=new FaceEngine(definition,0);player.setState(state,0);
   const animation=definition.animations[state],steps=animation.steps,intervals=[],selected=[];
   const first=player.playback(0).expression,offset=steps.findIndex(s=>s.expression===first);
@@ -90,7 +90,7 @@ for(const state of ['idle','listening','thinking']) {
     assert.equal(current.cycle,Math.floor(index/steps.length));
     if(animation.selectionMode==='shuffle') {
       assert(steps.some(s=>s.expression===current.expression));
-      if(selected.length)assert.notEqual(current.expression,selected.at(-1),'Idle repeated adjacent expressions');
+      if(selected.length)assert.notEqual(current.expression,selected.at(-1),'Shuffle pool repeated adjacent expressions');
     } else assert.equal(current.expression,steps[(offset+index)%steps.length].expression);
     selected.push(current.expression);
     assert(current.durationMs>=3000&&current.durationMs<=10000);
@@ -102,7 +102,7 @@ for(const state of ['idle','listening','thinking']) {
     for(const key of Object.keys(before))assert(Math.abs(before[key]-after[key])<0.01,'Random boundary jumped');
     time+=current.durationMs;
   }
-  if(state==='idle')for(let at=0;at<selected.length;at+=9)assert.equal(new Set(selected.slice(at,at+9)).size,9,'Idle omitted a reusable expression');
+  if(animation.selectionMode==='shuffle')for(let at=0;at<selected.length;at+=steps.length)assert.equal(new Set(selected.slice(at,at+steps.length)).size,steps.length,'Shuffle pool omitted a candidate');
   assert(new Set(intervals).size>steps.length*10,'Expression timing repeats too much');
   assert(Math.min(...intervals)<4000&&Math.max(...intervals)>9000,'Random range is not used');
   const later=player.sample(86400111),past=player.sample(100);
@@ -121,7 +121,13 @@ for(let time=0;time<100;time++) {
   assert(['skeptical-left','skeptical-right'].includes(first));thinkingStarts.add(first);
 }
 assert.equal(thinkingStarts.size,2,'Thinking always starts from the same side');
-assert.equal(idleStarts.size,9,'Idle initial sampling does not cover all nine expressions');
+assert.equal(idleStarts.size,definition.animations.idle.steps.length,'Idle initial sampling does not cover its pool');
+const idlePool=new Set(definition.animations.idle.steps.map(s=>s.expression));
+const workingPool=new Set(definition.animations.working.steps.map(s=>s.expression));
+assert.equal(idlePool.size,6);assert.equal(workingPool.size,5);
+assert.deepEqual([...workingPool].filter(key=>idlePool.has(key)).sort(),['attentive-left','glance-down']);
+const reusable=Object.keys(definition.expressions).filter(key=>!STATES.includes(key));
+assert.deepEqual([...new Set([...idlePool,...workingPool])].sort(),reusable.sort(),'Some reusable expressions were not assigned');
 const badStart=structuredClone(definition);badStart.animations.thinking.startExpressions=['missing'];
 assert.throws(()=>validateDefinition(badStart));
 const badSelection=structuredClone(definition);badSelection.animations.idle.selectionMode='unknown';
