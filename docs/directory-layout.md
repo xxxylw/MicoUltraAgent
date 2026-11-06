@@ -12,9 +12,10 @@
 | scripts/ | 依赖引导脚本、硬件探针等辅助工具 |
 | config/ | 示例 JSON；本机私密配置继续被 Git 忽略 |
 | web/ | 页面、样式、JavaScript、本地 Python 服务与日志实现 |
+| display/ | 本地三维投影/SVG播放器、角色参数、Android外壳及独立部署说明 |
 | docs/ | 架构、构建、开发阶段、实施及验收记录 |
 | vendor/ | 纳入版本管理的固定第三方头文件、SDK 二进制、运行依赖、版本、许可证和校验清单 |
-| .deps/ | 旧下载缓存，构建不再使用，不需要分发 |
+| .deps/ | 可再生开发工具缓存；C++依赖仍用vendor，Android SDK与scrcpy仅作本地构建/投屏工具，不随应用分发 |
 | build/default/ | 不链接机器人 SDK 的普通构建 |
 | build/native/ | 启用 RDK/AMR SDK 的原生构建 |
 | build/legacy/ | 迁移前的构建归档，包括旧 AMR SDK 中间产物；CMake 缓存含旧绝对路径，不应继续构建 |

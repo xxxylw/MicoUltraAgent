@@ -55,8 +55,8 @@ std::string Normalize(std::string text) {
 }
 
 AgentRuntime::AgentRuntime(boost::asio::io_context& io, const Config& config, AiuiClient& board,
-                           ModelClient& model, Sink sink, RobotExecutor* robot, KnowledgeBase* knowledge)
-    : io_(io), config_(config), board_(board), model_(model), sink_(std::move(sink)), robot_(robot), knowledge_(knowledge),
+                           ModelClient& model, Sink sink, RobotExecutor* robot, KnowledgeBase* knowledge, std::function<void(Presentation)> display)
+    : display_(std::move(display)), io_(io), config_(config), board_(board), model_(model), sink_(std::move(sink)), robot_(robot), knowledge_(knowledge),
       wake_timer_(io), playback_timer_(io), turn_timer_(io), context_(config) {}
 
 bool AgentRuntime::Wake(const std::string& text) const {
@@ -75,11 +75,24 @@ bool AgentRuntime::Wake(const std::string& text) const {
 
 void AgentRuntime::Emit(const std::string& phase, const std::string& reason) {
     phase_ = phase;
+    UpdatePresentation(reason);
     sink_("agent.state", {{"turn_id", turn_}, {"phase", phase}, {"reason", reason},
         {"name", config_.agent_name}, {"wake_aliases", config_.wake_aliases}, {"enabled", config_.llm_enabled},
         {"model", config_.llm_model}, {"model_generating", generating_}, {"greeting", greeting_},
         {"playback", idle_ ? "idle" : submitted_ ? (began_ ? "playing" : "pending") : "unknown"},
         {"requires_idle_confirmation", fence_}, {"queued_sentences", queue_.size()}, {"wake_timeout_ms", config_.wake_timeout_ms}});
+}
+
+void AgentRuntime::UpdatePresentation(const std::string& reason) {
+    std::string state = "idle";
+    if (!connected_ || fence_ || phase_ == "error" || task_presentation_ == "error") state = "error";
+    else if (task_presentation_ == "working") state = "working";
+    else if (submitted_ && began_) state = "speaking";
+    else if (generating_ || done_ || !queue_.empty() || submitted_) state = "thinking";
+    else if (waiting_) state = "listening";
+    Presentation value{state, !connected_ ? "control_unavailable" : fence_ ? "playback_unknown" : reason.substr(0, 128), std::to_string(turn_)};
+    sink_("presentation.state", {{"state", value.state}, {"reason", value.reason}, {"turn_id", value.turn_id}});
+    if (display_) display_(std::move(value));
 }
 
 void AgentRuntime::Cancel(bool stop_audio) {
@@ -583,6 +596,16 @@ void AgentRuntime::OnPlayback(const PlaybackEvent& event) {
 }
 
 void AgentRuntime::OnRobotTask(const nlohmann::json& task) {
+    if (stopped_) return;
+    const auto actual = task.value("state", "");
+    if (actual == "running" || actual == "paused") task_started_ = true;
+    if (actual == "failed" || actual == "unknown") task_presentation_ = "error";
+    else if (actual == "succeeded" || actual == "cancelled") {
+        task_started_ = false; task_presentation_ = "idle";
+    } else if (actual == "accepted" || actual == "preparing" || actual == "accepted_by_device") {
+        task_started_ = false; task_presentation_ = "idle";
+    } else if (task_started_ && task_presentation_ != "error") task_presentation_ = "working";
+    UpdatePresentation();
     if (stopped_ || watched_task_.empty() || task.value("task_id", "") != watched_task_) return;
     const auto status = task.value("state", "");
     if (status != "succeeded" && status != "failed" && status != "cancelled" && status != "unknown") return;

@@ -14,6 +14,7 @@ add_library(micoultra_core
   src/agent_runtime.cpp
   src/aiui_client.cpp
   src/aiui_event_logger.cpp
+  src/display_client.cpp
   src/config.cpp
   src/conversation_context.cpp
   src/io_context_runner.cpp

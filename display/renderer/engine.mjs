@@ -1,0 +1,148 @@
+// Original geometry and playback implementation; no upstream runtime dependency.
+export const STATES = Object.freeze(['idle', 'listening', 'thinking', 'speaking', 'working', 'error']);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const radians = v => v * Math.PI / 180;
+const fields = ['leftOpen', 'rightOpen', 'leftWidth', 'rightWidth', 'spacing', 'leftY', 'rightY', 'leftTilt', 'rightTilt', 'yaw', 'pitch', 'roll', 'smile', 'mouthOpen'];
+const blend = (a, b, t) => Object.fromEntries(fields.map(k => [k, a[k] + (b[k] - a[k]) * t]));
+const ease = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+const dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
+
+export function validateDefinition(d) {
+  if (!d || d.version !== 1 || d.theme !== 'mico-face-v1') throw Error('Unsupported face definition');
+  const a = d.avatar;
+  const limits = {focalLength:[3,10], eyeWidth:[0.05,0.5], eyeHeight:[0.05,0.8], eyeSpacing:[0.3,1.2],
+    eyeY:[-0.5,0.3], mouthY:[0.1,0.6], mouthWidth:[0.1,0.6], mouthSmile:[0,0.2], mouthThickness:[0.01,0.1]};
+  if (!a || !Array.isArray(a.radii) || a.radii.length !== 3 || a.radii.some(v => !Number.isFinite(v) || v < 0.5 || v > 1.2)) throw Error('Invalid surface');
+  for (const [k,[lo,hi]] of Object.entries(limits)) if (!Number.isFinite(a[k]) || a[k] < lo || a[k] > hi) throw Error(`Invalid avatar ${k}`);
+  for (const k of ['background','foreground']) if (!/^#[0-9a-f]{6}$/i.test(a[k])) throw Error('Invalid color');
+  for (const state of STATES) {
+    const e = d.expressions?.[state], anim = d.animations?.[state];
+    if (!e || fields.some(k => !Number.isFinite(e[k]))) throw Error('Missing expression');
+    for (const k of ['leftOpen','rightOpen']) if (e[k] < 0.05 || e[k] > 1.4) throw Error('Invalid eye openness');
+    for (const k of ['leftWidth','rightWidth','spacing']) if (e[k] < 0.5 || e[k] > 1.5) throw Error('Invalid eye scale');
+    for (const k of ['leftY','rightY']) if (Math.abs(e[k]) > 0.15) throw Error('Invalid eye offset');
+    for (const k of ['leftTilt','rightTilt','yaw','pitch','roll']) if (Math.abs(e[k]) > 40) throw Error('Invalid pose angle');
+    if (Math.abs(e.smile) > 1.5 || e.mouthOpen < 0 || e.mouthOpen > 0.15) throw Error('Invalid mouth');
+    if (!anim || !Number.isFinite(anim.transitionMs) || anim.transitionMs < 80 || anim.transitionMs > 1500 ||
+        !Number.isFinite(anim.periodMs) || anim.periodMs < 200 || anim.periodMs > 20000 ||
+        ['yawAmplitude','pitchAmplitude'].some(k => !Number.isFinite(anim[k]) || anim[k] < 0 || anim[k] > 5) ||
+        !Number.isFinite(anim.mouthAmplitude) || anim.mouthAmplitude < 0 || anim.mouthAmplitude > 0.08) throw Error('Invalid animation');
+  }
+  return JSON.parse(JSON.stringify(d));
+}
+
+// Unit quaternion rotation: geometry really leaves the image plane.
+export function orientation(yaw, pitch, roll) {
+  const [y,p,r] = [yaw,pitch,roll].map(v => radians(v)/2);
+  const cy=Math.cos(y),sy=Math.sin(y),cp=Math.cos(p),sp=Math.sin(p),cr=Math.cos(r),sr=Math.sin(r);
+  return [cr*cp*cy+sr*sp*sy, cr*sp*cy+sr*cp*sy, cr*cp*sy-sr*sp*cy, sr*cp*cy-cr*sp*sy];
+}
+export function rotate([w,x,y,z], [a,b,c]) {
+  const tx=2*(y*c-z*b),ty=2*(z*a-x*c),tz=2*(x*b-y*a);
+  return [a+w*tx+y*tz-z*ty,b+w*ty+z*tx-x*tz,c+w*tz+x*ty-y*tx];
+}
+export function surfacePoint(x, y, radii) {
+  const n=[Math.cos(y)*Math.sin(x),Math.sin(y),Math.cos(y)*Math.cos(x)];
+  return {point:n.map((v,i)=>v*radii[i]),normal:n.map((v,i)=>v/radii[i])};
+}
+export function project(point, focalLength) {
+  const scale=focalLength/(focalLength-point[2]);
+  return [point[0]*scale,point[1]*scale];
+}
+export function projectedPath(points, q, avatar) {
+  const vertices = points.map(([x,y]) => {
+    const sample=surfacePoint(x,y,avatar.radii);
+    const point=rotate(q,sample.point), normal=rotate(q,sample.normal);
+    return {point, facing:dot(normal,[-point[0],-point[1],avatar.focalLength-point[2]])};
+  });
+  // Clip at the surface horizon, rather than projecting rear-facing facial parts.
+  const visible=[];
+  for(let i=0;i<vertices.length;i++) {
+    const a=vertices[i],b=vertices[(i+1)%vertices.length];
+    if(a.facing>0) visible.push(a.point);
+    if((a.facing>0)!==(b.facing>0)) {
+      const t=a.facing/(a.facing-b.facing);
+      visible.push(a.point.map((v,j)=>v+(b.point[j]-v)*t));
+    }
+  }
+  if(visible.length<3)return '';
+  return visible.map((p,i)=>`${i?'L':'M'}${project(p,avatar.focalLength).map(v=>v.toFixed(5)).join(' ')}`).join('')+'Z';
+}
+function eyeOutline(cx,cy,width,height,tilt) {
+  const radius=Math.min(width,height)/2, hx=width/2-radius,hy=height/2-radius;
+  const a=radians(tilt),c=Math.cos(a),s=Math.sin(a),out=[];
+  // Twelve segments per rounded corner keep the geometry small and stable.
+  for(let corner=0;corner<4;corner++) {
+    const centers=[[hx,-hy],[hx,hy],[-hx,hy],[-hx,-hy]];
+    for(let j=0;j<=12;j++) {
+      const t=-Math.PI/2+corner*Math.PI/2+j*Math.PI/24;
+      const x=centers[corner][0]+radius*Math.cos(t),y=centers[corner][1]+radius*Math.sin(t);
+      out.push([cx+x*c-y*s,cy+x*s+y*c]);
+    }
+  }
+  return out;
+}
+function mouthOutline(a,p) {
+  const top=[],bottom=[],count=32;
+  for(let i=0;i<=count;i++) {
+    const t=i/count,x=(t-0.5)*a.mouthWidth;
+    const curve=4*t*(1-t),y=a.mouthY+a.mouthSmile*p.smile*curve;
+    const thickness=a.mouthThickness/2+p.mouthOpen*curve;
+    top.push([x,y-thickness]);bottom.push([x,y+thickness]);
+  }
+  const right=[],left=[],radius=a.mouthThickness/2;
+  for(let i=1;i<=12;i++) {
+    const angle=-Math.PI/2+i*Math.PI/12;
+    right.push([a.mouthWidth/2+radius*Math.cos(angle),a.mouthY+radius*Math.sin(angle)]);
+    left.push([-a.mouthWidth/2+radius*Math.cos(angle+Math.PI),a.mouthY+radius*Math.sin(angle+Math.PI)]);
+  }
+  return [...top,...right,...bottom.reverse(),...left];
+}
+// Stable hashed time blocks avoid a finite blink table and do not consume random state per frame.
+function hash(value) { let x=value|0; x=Math.imul(x^(x>>>16),0x45d9f3b);x=Math.imul(x^(x>>>16),0x45d9f3b);return ((x^(x>>>16))>>>0)/4294967296; }
+export function blinkAt(now, seed=19) {
+  const block=Math.floor(now/6000),local=now-block*6000;
+  const at=900+hash(block+seed)*3600, elapsed=local-at;
+  const pulse=t => t<0||t>190?1:t<75?1-t/75:((t-75)/115);
+  return Math.max(0.06,Math.min(pulse(elapsed),hash(block+seed+829)>0.8?pulse(elapsed-320):1));
+}
+
+export class FaceEngine {
+  constructor(definition, now=0) {
+    this.definition=validateDefinition(definition);
+    this.state='idle';this.at=now;this.origin=null;this.gaze=null;this.gazeFrom={x:0,y:0,mix:0};this.gazeAt=now;
+  }
+  setState(state,now) {
+    if(!STATES.includes(state)||!Number.isFinite(now))throw Error('Invalid state');
+    if(state===this.state)return false;
+    this.origin=this.pose(now);this.at=now;this.state=state;return true;
+  }
+  setGaze(target,now) {
+    if(target!==null&&(!target||['x','y'].some(k=>!Number.isFinite(target[k])||Math.abs(target[k])>1)))throw Error('Invalid gaze');
+    if(JSON.stringify(target)===JSON.stringify(this.gaze))return;
+    this.gazeFrom=this.look(now);this.gaze=target?{...target}:null;this.gazeAt=now;
+  }
+  look(now) {
+    const t=ease((now-this.gazeAt)/240),target=this.gaze||{x:0,y:0};
+    return {x:this.gazeFrom.x+(target.x-this.gazeFrom.x)*t,y:this.gazeFrom.y+(target.y-this.gazeFrom.y)*t,mix:this.gazeFrom.mix+((this.gaze?1:0)-this.gazeFrom.mix)*t};
+  }
+  pose(now) {
+    const d=this.definition,e={...d.expressions[this.state]},a=d.animations[this.state];
+    const phase=(now-this.at)/a.periodMs*Math.PI*2;
+    e.yaw+=Math.sin(phase)*a.yawAmplitude;
+    e.pitch+=Math.sin(phase*0.73)*a.pitchAmplitude;
+    e.mouthOpen+=a.mouthAmplitude*(0.5+0.5*Math.sin(phase));
+    return this.origin?blend(this.origin,e,ease((now-this.at)/a.transitionMs)):e;
+  }
+  sample(now) {
+    if(!Number.isFinite(now))throw Error('Invalid sample time');
+    const p=this.pose(now),look=this.look(now),d=this.definition,a=d.avatar;
+    const ambient=1-look.mix;
+    const yaw=p.yaw*ambient+look.x*24,pitch=p.pitch*ambient+look.y*18;
+    const q=orientation(yaw,pitch,p.roll),blink=blinkAt(now);
+    return {state:this.state,pose:p,background:a.background,foreground:a.foreground,
+      left:projectedPath(eyeOutline(-a.eyeSpacing/2*p.spacing,a.eyeY+p.leftY,a.eyeWidth*p.leftWidth,a.eyeHeight*p.leftOpen*blink,p.leftTilt),q,a),
+      right:projectedPath(eyeOutline(a.eyeSpacing/2*p.spacing,a.eyeY+p.rightY,a.eyeWidth*p.rightWidth,a.eyeHeight*p.rightOpen*blink,p.rightTilt),q,a),
+      mouth:projectedPath(mouthOutline(a,p),q,a)};
+  }
+}

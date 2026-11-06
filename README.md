@@ -2,7 +2,7 @@
 
 MICOUltra 机器人头部的语音交互与动作调度项目。讯飞 AIUI 板负责拾音、唤醒、ASR 和 TTS；上位机负责 LLM 调用、本地知识检索、头部动作和 Flexiv RDK plan 执行。
 
-更新日期：2026-11-04。阶段一、二已完成，基础实机通过；阶段三、四进行中；阶段六已开始 RDK/AMR 执行层，实机待验。百炼 C++ 流式调用、唤醒招呼和可信上下文已验证；已接入有界多步工具循环与六个只读状态工具、按需图片工具及结束对话工具，验证状态见阶段四记录。真实语音分句播报、打断自动接续已实现、待实机验收；RK 表情和舵机驱动仍待接入。
+更新日期：2026-11-06。阶段一、二已完成，基础实机通过；阶段三、四进行中；阶段六已开始 RDK/AMR 执行层，实机待验。百炼 C++ 流式调用、唤醒招呼和可信上下文已验证；已接入有界多步工具循环与六个只读状态工具、按需图片工具及结束对话工具，验证状态见阶段四记录。真实语音分句播报、打断自动接续已实现、待实机验收；RK 表情已实现独立 APK 与显示快照通道，真实语音同步和长期验收待完成；舵机驱动仍待接入。
 
 当前硬件基线：厂家 LubanCat circle6 六麦版 AIUIService/ControlService 已安装，实际引擎为 `1.1.0_mic6_40x60_fcacca0d`，SDK 为 `6.8.0002.0042`，`aiui_ver=3`。用户已确认 ASR 恢复、聆小糖切换、Web完整对话及基础AEC/打断恢复成功；当前音量 20、语速 60。Web 已接回真实语音和视频，机器人动作仍禁用。最新验收边界及下一步见[当前基线与下一步](docs/current-status.md)。
 
@@ -87,7 +87,7 @@ Web 不再提供摄像头权限开关，模型默认可按需调用摄像头工�
 
 工具支持点头、摇头、状态查询和允许调用的 Flexiv plan。用户口述 plan 名称或别名后，上位机匹配真实名称，询问确认，复核机器人条件，再执行一次。反馈区分指令受理、开始、完成、停止、失败和状态未知。
 
-事实回答、确认问题及状态解释由 LLM 生成，首次工具查询前按用户要求由程序播报一次“我看看。”，上位机提供真实状态并管理执行校验。AgentRuntime 合并状态，计算表情后通过 DisplayClient 交给 RK Android 端 ExpressionRenderer；表情不等待模型，也不意味着每次状态变化都出声。首版按用户提供的黑底、白色圆角双眼和微笑脸，以 Android Canvas 参数化自绘实现基本顺滑过渡。主要参考 [Bible Strong Avatar Lab](https://github.com/smontlouis/bible-strong-avatar-lab) 的角色、表情预设与动画序列分层，采用本项目自己的六状态映射与 Android 渲染；当前未引入其代码或运行时依赖。
+事实回答、确认问题及状态解释由 LLM 生成，首次工具查询前按用户要求由程序播报一次“我看看。”，上位机提供真实状态并管理执行校验。AgentRuntime 合并状态，计算表情后通过 DisplayClient 交给 RK Android 端 ExpressionRenderer；表情不等待模型，也不意味着每次状态变化都出声。首版按 logs/Expressions/l.jpg 的黑底、白色圆角双眼和微笑脸，以 Android WebView 加载本地三维曲面投影/SVG 播放器，实现眨眼、注视与连续过渡。主要参考 [Bible Strong Avatar Lab](https://github.com/smontlouis/bible-strong-avatar-lab) 的角色、表情预设与动画序列分层，采用本项目自己的六状态映射与 Android 渲染；当前未引入其代码或运行时依赖。构建、APK安装和预览见 [显示程序](display/README.md)，协议见 [显示接口](docs/display-interface.md)。
 
 表情协议仅使用 **idle、listening、thinking、speaking、working、error** 六种状态，内部任务与连接状态不扩展为新表情。实施顺序为阶段二接人脸数据、阶段三验证说话人关联、阶段四接屏幕表情、阶段六实现实体头部跟踪与动作仲裁、阶段七整机联调，详见实施指南。
 
@@ -160,6 +160,7 @@ MICOUltraAgent/
 ├── scripts/                # 依赖引导与硬件探针
 ├── config/                 # 示例与被忽略的本机配置
 ├── web/                    # 网页资源与本地面板服务
+├── display/                # 本地三维表情播放器、角色配置与Android外壳
 ├── vendor/                 # 固定第三方头文件、SDK 二进制、版本和许可证
 └── build/                  # 被忽略的普通、原生构建与旧产物归档
 ```

@@ -1,4 +1,5 @@
 #include "micoultra/runtime.hpp"
+#include "micoultra/display_client.hpp"
 #include "micoultra/knowledge_base.hpp"
 #include "micoultra/model_client.hpp"
 #include "micoultra/agent_runtime.hpp"
@@ -44,6 +45,16 @@ int run(const Options& options) {
     std::unique_ptr<RobotExecutor> robot;
     std::unique_ptr<KnowledgeBase> knowledge;
     std::unique_ptr<AgentRuntime> agent;
+    std::unique_ptr<DisplayClient> display;
+    if (config.display_enabled) {
+        display = std::make_unique<DisplayClient>(io, config, log);
+        if (options.offline) display->Publish({"idle", "offline_preview", "0"});
+        try { display->Start(); }
+        catch (const std::exception& error) {
+            log("display.unavailable", {{"error", error.what()}});
+            display.reset();
+        }
+    }
     double max_loop_lag_ms = 0;
     AiuiEventDispatcher dispatcher;
     detail::AiuiEventLogger event_logger(log);
@@ -97,7 +108,8 @@ int run(const Options& options) {
         }
         model = std::make_unique<ModelClient>(io, config);
         agent = std::make_unique<AgentRuntime>(io, config, *client, *model,
-            [&](const char* name, nlohmann::json fields) { dispatcher.Dispatch(Diagnostic{name, std::move(fields)}); }, robot.get(), knowledge.get());
+            [&](const char* name, nlohmann::json fields) { dispatcher.Dispatch(Diagnostic{name, std::move(fields)}); }, robot.get(), knowledge.get(),
+            [&](Presentation value) { if (display) display->Publish(std::move(value)); });
         dispatcher.Subscribe<AsrResult>([&](const AsrResult& e) {
             const auto image = e.final ? agent->QuestionImage() : nullptr;
             boost::asio::post(io, [&, e, image] { if (!stopping) agent->OnAsr(e, image); });
@@ -123,6 +135,7 @@ int run(const Options& options) {
         stopping = true;
         log("runtime.stopping", {{"reason", reason}, {"signal", signal}});
         if (agent) agent->Stop();
+        if (display) display->Stop();
         if (robot) robot->Shutdown();
         if (web_bridge) web_bridge->Stop();
         signals.cancel();

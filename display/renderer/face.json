@@ -1,0 +1,164 @@
+{
+  "version": 1,
+  "theme": "mico-face-v1",
+  "avatar": {
+    "radii": [
+      1,
+      0.94,
+      0.82
+    ],
+    "focalLength": 4,
+    "background": "#050711",
+    "foreground": "#ffffff",
+    "eyeWidth": 0.3,
+    "eyeHeight": 0.54,
+    "eyeSpacing": 0.9,
+    "eyeY": -0.08,
+    "mouthY": 0.3,
+    "mouthWidth": 0.25,
+    "mouthSmile": 0.075,
+    "mouthThickness": 0.035
+  },
+  "expressions": {
+    "idle": {
+      "leftOpen": 1,
+      "rightOpen": 1,
+      "leftTilt": 0,
+      "rightTilt": 0,
+      "yaw": 0,
+      "pitch": 0,
+      "roll": 0,
+      "smile": 1,
+      "mouthOpen": 0,
+      "leftWidth": 1,
+      "rightWidth": 1,
+      "spacing": 1,
+      "leftY": 0,
+      "rightY": 0
+    },
+    "listening": {
+      "leftOpen": 1.12,
+      "rightOpen": 1.12,
+      "leftTilt": 0,
+      "rightTilt": 0,
+      "yaw": 0,
+      "pitch": -3,
+      "roll": -2,
+      "smile": 0.8,
+      "mouthOpen": 0,
+      "leftWidth": 1.02,
+      "rightWidth": 1.02,
+      "spacing": 1,
+      "leftY": 0,
+      "rightY": 0
+    },
+    "thinking": {
+      "leftOpen": 0.8,
+      "rightOpen": 0.96,
+      "leftTilt": -5,
+      "rightTilt": 5,
+      "yaw": 12,
+      "pitch": -7,
+      "roll": 3,
+      "smile": 0.45,
+      "mouthOpen": 0,
+      "leftWidth": 1,
+      "rightWidth": 1,
+      "spacing": 1,
+      "leftY": 0,
+      "rightY": 0
+    },
+    "speaking": {
+      "leftOpen": 1,
+      "rightOpen": 1,
+      "leftTilt": 0,
+      "rightTilt": 0,
+      "yaw": 0,
+      "pitch": 0,
+      "roll": 0,
+      "smile": 1,
+      "mouthOpen": 0.035,
+      "leftWidth": 1,
+      "rightWidth": 1,
+      "spacing": 1,
+      "leftY": 0,
+      "rightY": 0
+    },
+    "working": {
+      "leftOpen": 0.85,
+      "rightOpen": 0.85,
+      "leftTilt": 4,
+      "rightTilt": -4,
+      "yaw": 0,
+      "pitch": 3,
+      "roll": 0,
+      "smile": 0.5,
+      "mouthOpen": 0,
+      "leftWidth": 1,
+      "rightWidth": 1,
+      "spacing": 1,
+      "leftY": 0,
+      "rightY": 0
+    },
+    "error": {
+      "leftOpen": 0.76,
+      "rightOpen": 0.76,
+      "leftTilt": -12,
+      "rightTilt": 12,
+      "yaw": 0,
+      "pitch": 0,
+      "roll": 0,
+      "smile": -0.6,
+      "mouthOpen": 0,
+      "leftWidth": 1,
+      "rightWidth": 1,
+      "spacing": 1,
+      "leftY": 0,
+      "rightY": 0
+    }
+  },
+  "animations": {
+    "idle": {
+      "transitionMs": 260,
+      "periodMs": 6300,
+      "yawAmplitude": 2.2,
+      "pitchAmplitude": 0.7,
+      "mouthAmplitude": 0
+    },
+    "listening": {
+      "transitionMs": 220,
+      "periodMs": 4200,
+      "yawAmplitude": 0.5,
+      "pitchAmplitude": 0.4,
+      "mouthAmplitude": 0
+    },
+    "thinking": {
+      "transitionMs": 300,
+      "periodMs": 3200,
+      "yawAmplitude": 3.5,
+      "pitchAmplitude": 1.0,
+      "mouthAmplitude": 0
+    },
+    "speaking": {
+      "transitionMs": 200,
+      "periodMs": 430,
+      "yawAmplitude": 0.6,
+      "pitchAmplitude": 0.35,
+      "mouthAmplitude": 0.045
+    },
+    "working": {
+      "transitionMs": 260,
+      "periodMs": 2200,
+      "yawAmplitude": 1.2,
+      "pitchAmplitude": 0.7,
+      "mouthAmplitude": 0
+    },
+    "error": {
+      "transitionMs": 160,
+      "periodMs": 6000,
+      "yawAmplitude": 0,
+      "pitchAmplitude": 0,
+      "mouthAmplitude": 0
+    }
+  }
+}

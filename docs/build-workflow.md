@@ -103,3 +103,10 @@ python3 web/server.py --executable build/native-gcc11/micoultra-agent
 ```
 
 这不是依赖升级；仍链接同一 vendor 原生 SDK。知识库版 Web 使用上述程序，修改后按该目录增量构建和重启。不要用尚未成功构建的 build/native 旧程序读取新增配置。
+
+
+## RK表情构建与回归（2026-11-06）
+
+Android开发APK独立于CMake，运行 bash scripts/build-expression-apk.sh；SDK与JDK路径、独立安装与scrcpy命令见[显示程序](../display/README.md)。APK仅打包本地几何播放器，不打包上游编辑器。
+
+本次C++采用build/native-gcc11，固定CPU2、串行并用 -g0 -O0 避开本机编译器内部崩溃，最终构建成功。完整21项回归通过；收尾的显示接口/故障隔离、动画和对话四项定向回归通过。可用 ctest --test-dir build/native-gcc11 -R 'presentation_facts|expression_engine|display_transport|agent_dialogue' --output-on-failure 复核，不连接真实模型或运动设备。

@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data:; object-src 'none'; base-uri 'none'">
+<title>Mico ExpressionRenderer</title><link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg id="face" viewBox="-1.45 -1 2.9 2" role="img" aria-label="Mico face" preserveAspectRatio="xMidYMid meet"><path id="left"/><path id="right"/><path id="mouth"/></svg>
+<div id="preview" hidden><strong>离线表情预览</strong><div id="states"></div><p>方向键调整三维朝向，空格恢复正面。联网模式不显示控制栏。</p></div>
+<div id="fault" hidden>渲染程序启动失败，请查看设备日志。</div>
+<script type="module" src="app.mjs"></script>
+</body></html>

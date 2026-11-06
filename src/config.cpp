@@ -51,8 +51,16 @@ void read_config(const std::string& path, Config& config) {
         throw std::invalid_argument("invalid JSON config");
     }
     // Reject unknown keys before reading each config section.
-    require_keys(data, {"board", "video", "timeouts", "logging", "asr", "tts", "agent", "llm", "context", "tools", "vision", "robot", "weather", "knowledge"}, "config");
+    require_keys(data, {"board", "video", "timeouts", "logging", "asr", "tts", "agent", "llm", "context", "tools", "vision", "robot", "weather", "knowledge", "display"}, "config");
     try {
+        if (data.contains("display")) {
+            const auto& value = data.at("display");
+            require_keys(value, {"enabled", "bind", "port", "token"}, "display");
+            if (value.contains("enabled")) config.display_enabled = value.at("enabled").get<bool>();
+            if (value.contains("bind")) config.display_bind = value.at("bind").get<std::string>();
+            if (value.contains("port")) config.display_port = static_cast<std::uint16_t>(integer(value.at("port").dump(), "display.port", 1, 65535));
+            if (value.contains("token")) config.display_token = value.at("token").get<std::string>();
+        }
         if (data.contains("knowledge")) {
             const auto& value = data.at("knowledge");
             require_keys(value, {"directory"}, "knowledge");
@@ -176,6 +184,14 @@ void read_config(const std::string& path, Config& config) {
 }
 
 void validate(const Config& config) {
+    boost::system::error_code display_error;
+    const auto display_address = boost::asio::ip::make_address(config.display_bind, display_error);
+    if (display_error || display_address.is_multicast()) throw std::invalid_argument("display.bind must be a local IP address");
+    if (config.display_token.size() > 128 || config.display_token.find_first_not_of(
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") != std::string::npos)
+        throw std::invalid_argument("display.token must be up to 128 URL-safe characters");
+    if (config.display_enabled && !display_address.is_loopback() && config.display_token.size() < 16)
+        throw std::invalid_argument("non-loopback display requires a token of at least 16 characters");
     if (config.robot_mode != "disabled" && config.robot_mode != "simulated" && config.robot_mode != "native")
         throw std::invalid_argument("robot.mode must be disabled, simulated or native");
     if (config.robot_stale_ms <= config.robot_poll_ms) throw std::invalid_argument("robot.stale_ms must exceed poll_ms");
@@ -298,7 +314,8 @@ Options parse_options(const std::vector<std::string>& arguments) {
 }
 
 nlohmann::json describe(const Config& config) {
-    return {{"knowledge", {{"directory", config.knowledge_directory}}},
+    return {{"display", {{"enabled", config.display_enabled}, {"bind", config.display_bind}, {"port", config.display_port}, {"token_configured", !config.display_token.empty()}}},
+            {"knowledge", {{"directory", config.knowledge_directory}}},
             {"weather", {{"api_key_configured", !config.weather_api_key.empty()}, {"timeout_ms", config.weather_timeout_ms}}},
             {"board", {{"host", config.board_host}, {"port", config.board_port}}},
             {"timeouts", {{"connect_ms", config.connect_timeout_ms}, {"ack_ms", config.ack_timeout_ms}}},

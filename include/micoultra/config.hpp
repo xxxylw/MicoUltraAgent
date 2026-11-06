@@ -10,6 +10,9 @@
 namespace flexiv::micoultra {
 
 struct Config {
+    bool display_enabled = false;
+    std::string display_bind = "127.0.0.1", display_token;
+    std::uint16_t display_port = 8766;
     std::string board_host = "10.42.0.50";
     std::uint16_t board_port = 19199;
     std::uint16_t video_port = 9090;

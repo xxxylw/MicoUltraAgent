@@ -90,5 +90,11 @@
     "vcn": "x5_lingxiaotang_flow",
     "volume": 20,
     "speed": 60
+  },
+  "display": {
+    "enabled": false,
+    "bind": "127.0.0.1",
+    "port": 8766,
+    "token": ""
   }
 }

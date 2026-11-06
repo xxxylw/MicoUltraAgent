@@ -1,6 +1,6 @@
 # 当前基线与下一步
 
-更新日期：2026-11-04。本页记录当前有效结论；历史排查过程保留在 aiui-interface-research.md，功能阶段见 development-guide.md。
+更新日期：2026-11-06。本页记录当前有效结论；历史排查过程保留在 aiui-interface-research.md，功能阶段见 development-guide.md。
 
 ## 已完成
 
@@ -12,6 +12,7 @@
 | 本机TTS参数 | volume=20、speed=60，配置检查通过；用户确认当前Web完整对话及播放测试通过 |
 | 云端链路 | 板端aiui_ver=3、scene=main_box，既有AppID及凭据保留 |
 | Web | 调试投屏及厂家Demo已关闭，Linux Web/C++连接10.42.0.50:19199及9090，使用build/native-gcc11/micoultra-agent |
+| RK表情首版 | 独立APK、三维曲面投影/SVG和六状态接口已实现；RK离线联网回执及scrcpy预览通过，真实语音同步/长期/HDMI待验 |
 | 知识库 | content分类、来源台账、维护和变更记录独立；离线回归通过，用户确认Web端知识检索问答通过 |
 | Web完整对话 | 用户确认唤醒、提问、追问、知识检索、按需视觉和告别测试通过 |
 | 六麦播放/AEC/打断 | 用户确认上一版测试清单第2项通过，包括播报中插话、stop和恢复；为现场功能确认，不代表多条件量化报告 |
@@ -24,7 +25,7 @@
 ## 下一步顺序
 
 1. **补延迟和稳定性基线。** 复用已有model.timing、speech.submitted、playback.event，统计ASR Final到模型首字/TTS提交/播放BEGIN；进行30分钟运行、网络断开恢复、进程重启验证。先记录现状再决定是否优化。
-2. **实现RK屏幕表情。** 当前源码尚无DisplayClient或安卓ExpressionRenderer。按expression-presentation.md实现上位机状态快照与Android Canvas双眼微笑脸，先覆盖idle/listening/thinking/speaking/working/error六态、重复状态不重启动画、断线过期和恢复。实现前确认使用哪块RK板/屏幕、分辨率、方向和通信地址；优先复用当前板的安卓能力。
+2. **完成RK表情验收。** 2026-11-06已实现DisplayClient、AgentRuntime六状态映射、独立APK和本地三维曲面投影/SVG播放器。网络ADB验证Android12/WebView95、1920×1080下基础脸、真实离线快照及应用回执；5秒采样提交151帧。六状态预览和断线恢复已离线验证，不能等同于真实语音同步、长期稳定性或HDMI通过。下一步启用本机display配置做完整对话/任务/打断联调，再验收scrcpy、长时间和HDMI；接口及命令见display-interface.md与../display/README.md。
 3. **接入头部跟随。** 先验证六麦固件的语音faceID与视频track_id是否一致，以及单人/多人/遮挡情况下的目标保持；再复用1012_demo/vendor/RobotHeadControl中已有串口控制，核对设备型号、标定、角度限位及摄像头是否随头转动。首版先水平跟随，再加入俯仰和点头/摇头仲裁。
 4. **进行RDK/AMR现场动作验收。** 执行层和确认逻辑已有实现及离线测试；先只读核对真实程序/站点白名单和状态，再在指定目标上验证一次确认一次执行、双向互斥、停止时延和断线不重放。未指定目标前保持disabled。
 5. **最后做整机部署。** 显示、语音、跟随与任务联调完成后，再验证开机启动、健康状态、故障恢复、版本回退和长期资源占用。

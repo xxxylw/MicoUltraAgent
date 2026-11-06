@@ -282,3 +282,13 @@ Web 已重启加载 build/native-gcc11/micoultra-agent，/api/state HTTP 200 且
 ### 2026-11-04：现场基础对话与播放验收通过
 
 用户确认当前Web端到端对话与六麦基础播放/AEC/插话/停止恢复清单均通过。证据类型为用户现场反馈，未据此新增量化延迟或多条件测试结论；多人目标关联、长期稳定性和RK显示仍待推进。当前播报为LLM流式文字切完整短句、逐句TTS start、按板端播放COMPLETED推进队列，不使用同一TTS会话持续追加文本。后续任务见current-status.md。
+
+## 2026-11-06：表情接口与三维投影首版
+
+按用户最新要求，角色参考logs/Expressions/l.jpg，方法参考Bible Strong Avatar Lab。已实现C++ DisplayClient、AgentRuntime六状态映射、独立Android开发APK及本地JS/SVG三维曲面投影。WebSocket使用全量快照、epoch/sequence、4秒有效期、应用回执与重连；显示通信不控制任务或语音，端口占用不终止主程序。
+
+离线测试覆盖36组有序状态切换、重复状态不重启、15分钟后眨眼、三维深度/背面裁剪、注视释放、旧epoch/序号拒收和真实WebSocket鉴权/回执超时。浏览器验证六状态与运行时重启、过期、暂停恢复；真实对话fixture补充提交不等于speaking、BEGIN才切speaking和回答后listening的断言。
+
+网络ADB已安装独立com.flexiv.mico.expression包；RK回读LubanCat-4/Android12/WebView95/1920×1080。基础脸可见，C++离线端点到RK应用回执通过；5秒窗口提交151帧。未替换厂家AIUI服务，未启用或驱动机器人；未宣称真实语音同步、长期稳定性、完整并发负载或HDMI验收通过。完整接口、构建和验证命令见display-interface.md及../display/README.md。
+
+最终开发APK在RK上逐一切换六状态并保存截图（build/expression-rk），随后5秒采样提交150帧；截图采集本身会增加帧间隔，因此不将截图阶段最大间隔当纯渲染性能。官方scrcpy v5.0.1镜像已在电脑打开并确认窗口可见（1280×720，Mico RK Expression Preview）；结束测试后RK留在明确标识的离线idle预览，限时C++离线服务已退出，未修改本机真实对话配置。原完整21项回归通过，故障隔离/参数收尾后的4项定向回归和隔离浏览器检查均通过。

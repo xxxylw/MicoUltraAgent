@@ -478,6 +478,10 @@ class DialogueTests(unittest.TestCase):
         self.board.player(5)
         self.wait(lambda: self.bridge.latest_agent['reason'] == 'answer_completed')
         self.assertEqual(self.bridge.latest_agent['phase'], 'listening')
+        presentation = [e for _, e in self.bridge.events if e['event'] == 'presentation.state']
+        self.assertEqual(presentation[-1]['state'], 'listening')
+        self.assertTrue(any(e['state'] == 'thinking' and e['reason'] == 'speech_submitted' for e in presentation))
+        self.assertTrue(any(e['state'] == 'speaking' and e['reason'] == 'playback_begin' for e in presentation))
         self.assertTrue(self.bridge.latest_model['done'])
         turn = self.bridge.latest_agent['turn_id']
         self.board.say('继续说说你的能力')

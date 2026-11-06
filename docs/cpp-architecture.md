@@ -33,9 +33,9 @@ C++20、CMake、Boost.Asio、nlohmann/json、zlib、spdlog，依赖版本由构�
 | AgentRuntime | 统一交互流程：上下文、工具调度、动作确认、短句队列、目标选择和表情决策 | 已实现唤醒、轮次、历史、取消、短句队列与播放状态；只读工具循环已实现；正式目标选择/RK 待实现 |
 | KnowledgeBase | 管理本地资料、索引与检索，返回片段和来源 | 已实现启动预载 Markdown、独立有界工作线程与 search_knowledge |
 | RobotExecutor | RDK 程序与 AMR 站点导航的互斥执行、停止、监控与真实状态 | 已实现模拟路径及原生 Adapter；头部动作仍待后续 |
-| DisplayClient | 向 RK 显示程序发送语义状态、处理重连快照和显示健康 | 待阶段四起实现 |
+| DisplayClient | 向 RK 显示程序发送语义状态、处理重连快照和显示健康 | 已实现独立WebSocket快照、心跳、回执和有界会话；真实语音同步与长期待验 |
 
-RK Android 端另有 ExpressionRenderer，首版通过自定义 View + Canvas 参数化绘制用户提供的双眼微笑脸，在本地完成眨眼和基本顺滑过渡。后续参考 bloub 的动画思路，不新增上位机模块，也不直接引入网页工程；细节见[表情方案](expression-presentation.md)。它与上位机分开部署，但不决定任务是否执行或完成。
+RK Android 端另有 ExpressionRenderer，使用独立APK内的WebView加载本地JS/SVG。轮廓位于三维椭球曲面，经四元数旋转和透视投影生成眼睛与嘴部；按用户要求参考 Bible Strong Avatar Lab 的方法和角色/预设/动画分层，几何及代码独立实现。AgentRuntime计算六状态，DisplayClient通过专用WebSocket交付全量快照；渲染器替换不改变网络语义。它与上位机分开部署，不决定任务是否执行或完成；接口与生命周期见[显示接口](display-interface.md)。
 
 ### 当前入口与组装关系
 

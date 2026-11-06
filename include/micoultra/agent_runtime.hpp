@@ -8,6 +8,7 @@
 #include "micoultra/model_client.hpp"
 #include "micoultra/conversation_context.hpp"
 #include "micoultra/robot_executor.hpp"
+#include "micoultra/display_client.hpp"
 
 namespace flexiv::micoultra {
 
@@ -20,7 +21,8 @@ class AgentRuntime {
   public:
     using Sink = std::function<void(const char*, nlohmann::json)>;
     AgentRuntime(boost::asio::io_context& io, const Config& config, AiuiClient& board,
-                 ModelClient& model, Sink sink, RobotExecutor* robot = nullptr, KnowledgeBase* knowledge = nullptr);
+                 ModelClient& model, Sink sink, RobotExecutor* robot = nullptr, KnowledgeBase* knowledge = nullptr,
+                 std::function<void(Presentation)> display = {});
     /// Accept copied events after dispatcher delivery, not inside a nested dispatch.
     void OnAsr(const AsrResult& event, std::shared_ptr<const ImageFrame> image = {});
     void OnConnection(const ConnectionEvent& event);
@@ -39,6 +41,10 @@ class AgentRuntime {
     /// Cancel timers, model and old turns before releasing the I/O work guard.
     void Stop();
   private:
+    void UpdatePresentation(const std::string& reason = "agent_facts");
+    std::function<void(Presentation)> display_;
+    std::string task_presentation_ = "idle";
+    bool task_started_ = false;
     void Cancel(bool stop_audio);
     void CancelForReply();
     void Emit(const std::string& phase, const std::string& reason = "");
