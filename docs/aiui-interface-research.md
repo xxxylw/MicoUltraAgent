@@ -319,3 +319,20 @@ Downloads/MICOUltra_Materials有两份circle6包：带空格“circle6_1.3.0.fca
 ### 2026-11-04：六麦与聆小糖基线确认，语速调整
 
 用户明确确认更换声音与升级AIUIService成功。六麦原始日志、APK校验及ASR现场反馈见接口核查记录；当前不再沿用“四麦下ASR未恢复/音色身份未确认”的历史状态。按用户要求主机tts.volume显式20、tts.speed显式60，vcn保持x5_lingxiaotang_flow；可提交示例同步该非敏感设置，本机凭据配置继续Git忽略。只需重启Web，无需改SDK、升级板端或重新编译。新的语速听感尚待使用确认；六麦基线下AEC、插话、上位机完整对话及后续RK/执行层验收不能据此标记完成。当前状态和推进顺序见current-status.md。
+
+### 2026-11-06：降低喇叭音量
+
+调音分两层：上位机config/local.json的tts.volume控制每次合成参数；Android系统STREAM_MUSIC控制设备媒体输出。当前本机volume从20改为10，speed=60与聆小糖不变，配置检查通过并重启Web。系统媒体原为15/15，降至8/15并实机读回；新听感待用户确认。
+
+[讯飞官方超拟人合成参数说明](https://static.xfyun.cn/doc/spark/super%20smart-tts.html)列出合成volume范围0～100，但这不是最终扬声器声压或Android媒体档位的百分比。AIUI传参入口仍依据本文此前记录的套件文本合成接口；两个控制不能当作同一单位。
+
+本板Android12可用以下命令（主机ADB路径可替换），无需修改SDK或重编译：
+
+```bash
+adb -s 10.42.0.50:5555 shell cmd media_session volume --stream 3 --get
+adb -s 10.42.0.50:5555 shell cmd media_session volume --stream 3 --set 8 --get
+```
+
+本次只确认当前设置，未验证设备重启后是否保留。配置修改前的本机备份保存在被Git忽略的logs目录，不提交凭据。
+
+用户现场确认音量已明显降低，随后要求调至10；Android媒体档位由8/15调整为10/15并读回确认，TTS volume保持10、speed保持60。上文8/15为首次降音量的历史记录。

@@ -9,9 +9,9 @@
 | 六麦适配 | 已安装厂家LubanCat circle6的AIUIService与ControlService，实际APK哈希匹配；运行模型mic6，nMicNum=6、nRefNum=2，SDK6.8.0002.0042 |
 | 真实ASR | 用户明确确认六麦版ASR恢复，厂家原始日志收到最终IAT和有效faceID；仍可出现VTN的faceId=-1，不将每条VAD均非负作为通过条件 |
 | 音色 | 用户确认聆小糖切换成功，上位机和板端发音人均x5_lingxiaotang_flow |
-| 本机TTS参数 | volume=20、speed=60，配置检查通过；用户确认当前Web完整对话及播放测试通过 |
+| 本机TTS参数 | volume=10、speed=60，RK媒体音量10/15，配置与实机读回通过；用户已确认降音量生效，最终10/15档位听感待确认；既有Web完整对话及播放测试用户已确认通过 |
 | 云端链路 | 板端aiui_ver=3、scene=main_box，既有AppID及凭据保留 |
-| Web | 调试投屏及厂家Demo已关闭，Linux Web/C++连接10.42.0.50:19199及9090，使用build/native-gcc11/micoultra-agent |
+| Web | scrcpy表情投屏已启动，Linux Web/C++连接10.42.0.50:19199及9090，使用build/native-gcc11/micoultra-agent |
 | RK表情首版 | 独立APK、三维曲面投影/SVG和六状态接口已实现；RK离线联网回执及scrcpy预览通过，真实语音同步/长期/HDMI待验 |
 | 知识库 | content分类、来源台账、维护和变更记录独立；离线回归通过，用户确认Web端知识检索问答通过 |
 | Web完整对话 | 用户确认唤醒、提问、追问、知识检索、按需视觉和告别测试通过 |
@@ -32,7 +32,7 @@
 
 ## 当前播报实现
 
-模型通过SSE增量生成文字，AgentRuntime累积到完整句末标点后加入队列，每句通过AiuiClient::Speak发出独立tts start请求（本句完整文字，聆小糖、音量20、语速60）。上一句收到实际播放COMPLETED后提交下一句，首句可在模型全文生成完成前开始。最后未闭合的尾句在模型done时提交。
+模型通过SSE增量生成文字，AgentRuntime累积到完整句末标点后加入队列，每句通过AiuiClient::Speak发出独立tts start请求（本句完整文字，聆小糖、本机音量10、语速60）。上一句收到实际播放COMPLETED后提交下一句，首句可在模型全文生成完成前开始。最后未闭合的尾句在模型done时提交。
 
 这是流式文字驱动的分句串行播报，不是同一TTS会话不断追加文本，也不是模型直接输出连续音频。Linux不接收/播放PCM，由板端SDK托管合成与播放。SDK内部是否以及如何边合成边播放需单独依据厂家实现验证，不能仅凭上位机切句断言。
 
@@ -45,4 +45,10 @@
 
 ## 本次维护验证
 
-已检查本机有效TTS为聆小糖、音量20、语速60。Web重启结果与相关回归在development-guide.md的同日追加记录中维护。本次不自动请求真实模型或启动实体动作。
+已检查本机有效TTS为聆小糖、本机音量10、语速60。Web重启结果与相关回归在development-guide.md的同日追加记录中维护。本次不自动请求真实模型或启动实体动作。
+
+### 2026-11-06：重启及降低输出音量
+
+Web与投屏服务均已重启/运行，RK表情已从手动预览切回实时连接（preview=false、connected=true）。5秒只读采样提交150帧。Web控制与人脸通道就绪；重启后播放状态unknown，需现场确认设备已静音，再用Web按钮确认播放空闲，当前表情error与该状态一致。未代替用户确认静音，也未自动播报。
+
+本机TTS从20降为10，聆小糖与speed=60保留；Android STREAM_MUSIC原为满格15/15，现设为10/15并读回确认。用户已确认音量明显降低，随后将媒体档位从8调至10；最终档位听感与真实语音表情同步仍待确认。示例配置保留原基线，本机覆盖在Git忽略的config/local.json。系统调音命令及参数依据见[接口核查记录](aiui-interface-research.md#2026-11-06降低喇叭音量)。
