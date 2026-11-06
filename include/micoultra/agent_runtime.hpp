@@ -27,6 +27,8 @@ class AgentRuntime {
     void OnAsr(const AsrResult& event, std::shared_ptr<const ImageFrame> image = {});
     void OnConnection(const ConnectionEvent& event);
     void OnPlayback(const PlaybackEvent& event);
+    void OnCommandAck(const CommandAckEvent& event);
+    void OnEngineState(const EngineStateEvent& event);
     void OnTts(const TtsEvent& event);
     /// Observe executor results independently of cancelled dialogue turns.
     void OnRobotTask(const nlohmann::json& task);
@@ -52,6 +54,10 @@ class AgentRuntime {
     void Split(bool final);
     void Pump();
     void PlaybackUnknown(const std::string& reason);
+    bool AutoRecovery() const;
+    void BeginRecovery();
+    void QueryRecoveryState();
+    void RecoveryFailed();
     void WaitForQuestion(const std::string& reason = "wake_detected");
     void StartModel(const std::string& question, bool greeting, std::shared_ptr<const ImageFrame> image = {}, bool robot_reply = false);
     bool Wake(const std::string& text) const;
@@ -86,7 +92,10 @@ class AgentRuntime {
     nlohmann::json last_motion_result_ = nullptr;
     std::string watched_task_;
     nlohmann::json pending_robot_notice_ = nullptr;
-    boost::asio::steady_timer wake_timer_, playback_timer_, turn_timer_;
+    boost::asio::steady_timer wake_timer_, playback_timer_, turn_timer_, recovery_timer_, recovery_query_timer_;
+    std::string recovery_stage_ = "inactive";
+    std::uint16_t recovery_command_ = 0;
+    unsigned recovery_attempt_ = 0;
     std::uint64_t turn_ = 0, epoch_ = 0, play_serial_ = 0;
     bool connected_ = false, stopped_ = false, waiting_ = false, generating_ = false;
     bool idle_ = false, submitted_ = false, began_ = false, done_ = false;

@@ -24,6 +24,7 @@ struct Config {
     int asr_text_idle_ms = 700;
     std::string tts_vcn;
     int tts_speed = 50, tts_volume = 50;
+    std::string tts_recovery = "manual";
     std::string agent_name = "Mico";
     std::vector<std::string> wake_aliases{"米可"};
     int wake_timeout_ms = 15000;

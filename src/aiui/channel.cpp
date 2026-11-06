@@ -15,9 +15,9 @@ constexpr std::size_t kMaxPending = 32;
 }
 
 Channel::Channel(boost::asio::io_context& io, Config config, bool video,
-                 FrameHandler frames, StateHandler states, ReportHandler reports)
+                 FrameHandler frames, StateHandler states, ReportHandler reports, AckHandler acks)
     : io_(io), config_(std::move(config)), video_(video), frames_(std::move(frames)),
-      states_(std::move(states)), reports_(std::move(reports)), retry_timer_(io) {}
+      states_(std::move(states)), reports_(std::move(reports)), acks_(std::move(acks)), retry_timer_(io) {}
 
 bool Channel::Current(const std::shared_ptr<Connection>& connection) const {
     return !stopped_ && current_ == connection;
@@ -113,6 +113,7 @@ void Channel::Receive(const std::shared_ptr<Connection>& connection, Frame&& fra
             states_({"control", connection->epoch, true, "handshake_ack"});
         } else {
             reports_({"command.ack", {{"id", frame.id}, {"epoch", connection->epoch}}});
+            if (acks_) acks_({connection->epoch, frame.id});
         }
         return;
     }

@@ -13,10 +13,13 @@ TTS 发音人与合成参数通过配置文件的 tts 设置；修改后重启�
 ```json
 "tts": {
   "vcn": "x5_lingxiaotang_flow",
-  "volume": 20,
-  "speed": 60
+  "volume": 10,
+  "speed": 60,
+  "recovery": "reset"
 }
 ```
+
+`recovery=reset` 在已核查的六麦厂家固件上启用启动/重连自动恢复，无需Web确认；会复位语音引擎并丢弃旧播报。省略时为兼容手动模式。不同固件需先验证，见[播放恢复核查](docs/aiui-playback-research.md#2026-11-06当前固件的启动自动恢复)。
 
 vcn 为空时沿用板端默认发音人，speed/volume 为 0～100 的整数，未配置时为 50。聆小糖属于极速超拟人发音人，要求匹配的 SDK、服务链路和应用激活；上位机传参不代表板端已经支持该音色。详见 [TTS 参数核查](docs/aiui-interface-research.md#2026-10-30tts-发音人与语速参数)。
 

@@ -117,7 +117,12 @@ void read_config(const std::string& path, Config& config) {
         }
         if (data.contains("tts")) {
             const auto& value = data.at("tts");
-            require_keys(value, {"vcn", "speed", "volume"}, "tts");
+            require_keys(value, {"vcn", "speed", "volume", "recovery"}, "tts");
+            if (value.contains("recovery")) {
+                config.tts_recovery = value.at("recovery").get<std::string>();
+                if (config.tts_recovery != "manual" && config.tts_recovery != "reset")
+                    throw std::invalid_argument("tts.recovery must be manual or reset");
+            }
             if (value.contains("vcn")) config.tts_vcn = value.at("vcn").get<std::string>();
             if (value.contains("speed")) config.tts_speed = integer(value.at("speed").dump(), "tts.speed", 0, 100);
             if (value.contains("volume")) config.tts_volume = integer(value.at("volume").dump(), "tts.volume", 0, 100);
@@ -330,7 +335,7 @@ nlohmann::json describe(const Config& config) {
             {"tools", {{"enabled", config.enabled_tools}, {"max_calls_per_turn", config.tool_max_calls}, {"max_rounds_per_turn", config.tool_max_rounds}}},
             {"context", {{"time_zone", config.context_time_zone}, {"history_turns", config.context_history_turns}, {"history_bytes", config.context_history_bytes}}},
             {"asr", {{"text_idle_ms", config.asr_text_idle_ms}}},
-            {"tts", {{"vcn", config.tts_vcn}, {"speed", config.tts_speed}, {"volume", config.tts_volume}}},
+            {"tts", {{"vcn", config.tts_vcn}, {"speed", config.tts_speed}, {"volume", config.tts_volume}, {"recovery", config.tts_recovery}}},
             {"agent", {{"name", config.agent_name}, {"wake_aliases", config.wake_aliases}, {"wake_timeout_ms", config.wake_timeout_ms}}},
             {"llm", {{"enabled", config.llm_enabled}, {"provider", config.llm_provider},
                 {"model", config.llm_model}, {"api_key_configured", !config.llm_api_key.empty()},

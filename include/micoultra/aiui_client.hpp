@@ -68,6 +68,17 @@ struct PlaybackEvent {
     int status;
 };
 
+struct CommandAckEvent {
+    std::uint64_t epoch;
+    std::uint16_t command_id;
+};
+
+/// AIUI interaction state, never a direct player-idle observation.
+struct EngineStateEvent {
+    std::uint64_t epoch;
+    int state;
+};
+
 struct VadEvent {
     std::string status;
     std::string face_id;
@@ -79,7 +90,7 @@ struct Diagnostic {
 };
 
 using AiuiEvent = std::variant<ConnectionEvent, AsrResult, FaceFrame, ImageFrame,
-                               TtsEvent, PlaybackEvent, VadEvent, Diagnostic>;
+                               TtsEvent, PlaybackEvent, CommandAckEvent, EngineStateEvent, VadEvent, Diagnostic>;
 
 /// Own board connections; call methods on the I/O thread or before it starts.
 /// Callbacks run on that thread and must not block. Keep the client until I/O drains.
@@ -102,6 +113,10 @@ class AiuiClient {
     std::uint16_t Speak(const std::string& text);
     /// Submit a stop request when ready; throw if unavailable or full.
     std::uint16_t StopSpeech();
+    /// Recreate the vendor AIUI engine, discarding old speech and capture sessions.
+    std::uint16_t ResetSpeechEngine();
+    /// Query interaction state after reset; this is not an isSpeaking query.
+    std::uint16_t QueryEngineState();
     /// Return counters without resetting them; use only on the I/O thread.
     nlohmann::json Statistics() const;
 

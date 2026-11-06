@@ -120,6 +120,12 @@ int run(const Options& options) {
         dispatcher.Subscribe<PlaybackEvent>([&](const PlaybackEvent& e) {
             boost::asio::post(io, [&, e] { if (!stopping) agent->OnPlayback(e); });
         });
+        dispatcher.Subscribe<CommandAckEvent>([&](const CommandAckEvent& e) {
+            boost::asio::post(io, [&, e] { if (!stopping) agent->OnCommandAck(e); });
+        });
+        dispatcher.Subscribe<EngineStateEvent>([&](const EngineStateEvent& e) {
+            boost::asio::post(io, [&, e] { if (!stopping) agent->OnEngineState(e); });
+        });
         dispatcher.Subscribe<ImageFrame>([&](const ImageFrame& e) {
             if (!stopping) agent->OnImage(e);
         });

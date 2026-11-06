@@ -57,7 +57,7 @@ std::string Normalize(std::string text) {
 AgentRuntime::AgentRuntime(boost::asio::io_context& io, const Config& config, AiuiClient& board,
                            ModelClient& model, Sink sink, RobotExecutor* robot, KnowledgeBase* knowledge, std::function<void(Presentation)> display)
     : display_(std::move(display)), io_(io), config_(config), board_(board), model_(model), sink_(std::move(sink)), robot_(robot), knowledge_(knowledge),
-      wake_timer_(io), playback_timer_(io), turn_timer_(io), context_(config) {}
+      wake_timer_(io), playback_timer_(io), turn_timer_(io), recovery_timer_(io), recovery_query_timer_(io), context_(config) {}
 
 bool AgentRuntime::Wake(const std::string& text) const {
     const auto normalized = Normalize(text), name = Normalize(config_.agent_name);
@@ -80,7 +80,8 @@ void AgentRuntime::Emit(const std::string& phase, const std::string& reason) {
         {"name", config_.agent_name}, {"wake_aliases", config_.wake_aliases}, {"enabled", config_.llm_enabled},
         {"model", config_.llm_model}, {"model_generating", generating_}, {"greeting", greeting_},
         {"playback", idle_ ? "idle" : submitted_ ? (began_ ? "playing" : "pending") : "unknown"},
-        {"requires_idle_confirmation", fence_}, {"queued_sentences", queue_.size()}, {"wake_timeout_ms", config_.wake_timeout_ms}});
+        {"requires_idle_confirmation", fence_ && !AutoRecovery()}, {"playback_recovery", recovery_stage_},
+        {"queued_sentences", queue_.size()}, {"wake_timeout_ms", config_.wake_timeout_ms}});
 }
 
 void AgentRuntime::UpdatePresentation(const std::string& reason) {
@@ -138,6 +139,7 @@ void AgentRuntime::WaitForQuestion(const std::string& reason) {
 
 void AgentRuntime::OnAsr(const AsrResult& event, std::shared_ptr<const ImageFrame> image) {
     if (stopped_ || !config_.llm_enabled || !connected_ || event.epoch != epoch_ || !event.final || event.text.empty()) return;
+    if (AutoRecovery() && fence_) return;
     const auto input = [&](const char* kind) {
         sink_("agent.input", {{"epoch", event.epoch}, {"session_id", event.session_id},
             {"stream_id", event.stream_id}, {"text", event.text}, {"kind", kind}, {"turn_id", turn_}});
@@ -228,7 +230,7 @@ nlohmann::json AgentRuntime::DeviceSnapshot() const {
     return {{"control_connected", connected_}, {"control_epoch", epoch_},
         {"video_connected", video_connected_}, {"video_epoch", video_epoch_},
         {"playback", idle_ ? "idle" : submitted_ ? (began_ ? "playing" : "pending") : "unknown"},
-        {"requires_idle_confirmation", fence_}, {"question_image", question_image_},
+        {"requires_idle_confirmation", fence_ && !AutoRecovery()}, {"playback_recovery", recovery_stage_}, {"question_image", question_image_},
         {"robot", robot_ ? robot_->Snapshot() : nlohmann::json(nullptr)}, {"last_motion_result", last_motion_result_}};
 }
 
@@ -494,6 +496,91 @@ void AgentRuntime::PlaybackUnknown(const std::string& reason) {
     queue_.clear(); buffer_.clear();
     model_.Cancel(); turn_timer_.cancel(); generating_ = done_ = false;
     Emit("error", reason);
+    if (AutoRecovery() && connected_ && recovery_stage_ == "inactive") {
+        recovery_attempt_ = 0;
+        BeginRecovery();
+    }
+}
+
+bool AgentRuntime::AutoRecovery() const {
+    return config_.llm_enabled && config_.tts_recovery == "reset";
+}
+
+void AgentRuntime::BeginRecovery() {
+    if (stopped_ || !connected_) return;
+    Cancel(false);
+    recovery_timer_.cancel(); recovery_query_timer_.cancel();
+    latest_faces_.reset(); latest_image_.reset();
+    idle_ = false; fence_ = true;
+    recovery_stage_ = "reset_ack";
+    ++recovery_attempt_;
+    Emit("idle", "playback_recovering");
+    try { recovery_command_ = board_.ResetSpeechEngine(); }
+    catch (const std::exception&) { RecoveryFailed(); return; }
+    const auto serial = play_serial_, epoch = epoch_;
+    recovery_timer_.expires_after(std::chrono::seconds(10));
+    recovery_timer_.async_wait([this, serial, epoch](const boost::system::error_code& error) {
+        if (!error && !stopped_ && connected_ && serial == play_serial_ && epoch == epoch_ && recovery_stage_ != "inactive") RecoveryFailed();
+    });
+}
+
+void AgentRuntime::RecoveryFailed() {
+    ++play_serial_;
+    recovery_timer_.cancel(); recovery_query_timer_.cancel();
+    recovery_stage_ = "retrying";
+    Emit("error", "playback_recovery_retrying");
+    // At most three resets per batch; unavailable firmware is retried at a bounded rate.
+    const auto delay = recovery_attempt_ < 3 ? 1 : 30;
+    if (recovery_attempt_ >= 3) {
+        recovery_stage_ = "failed"; recovery_attempt_ = 0;
+        Emit("error", "playback_recovery_failed");
+    }
+    recovery_timer_.expires_after(std::chrono::seconds(delay));
+    const auto serial = play_serial_, epoch = epoch_;
+    recovery_timer_.async_wait([this, serial, epoch](const boost::system::error_code& error) {
+        if (!error && !stopped_ && connected_ && serial == play_serial_ && epoch == epoch_ &&
+            (recovery_stage_ == "retrying" || recovery_stage_ == "failed")) BeginRecovery();
+    });
+}
+
+void AgentRuntime::QueryRecoveryState() {
+    recovery_stage_ = "query_ack";
+    try { recovery_command_ = board_.QueryEngineState(); }
+    catch (const std::exception&) { RecoveryFailed(); }
+}
+
+void AgentRuntime::OnCommandAck(const CommandAckEvent& event) {
+    if (stopped_ || !AutoRecovery() || !connected_ || event.epoch != epoch_ || event.command_id != recovery_command_) return;
+    // ACK gates the next command only; engine READY, after recreation, gates readiness.
+    if (recovery_stage_ == "reset_ack") QueryRecoveryState();
+    else if (recovery_stage_ == "query_ack") recovery_stage_ = "state";
+}
+
+void AgentRuntime::OnEngineState(const EngineStateEvent& event) {
+    if (stopped_ || !AutoRecovery() || !connected_ || event.epoch != epoch_ || recovery_stage_ != "state") return;
+    if (event.state != 2 && event.state != 3) {
+        recovery_stage_ = "query_wait";
+        const auto serial = play_serial_, epoch = epoch_;
+        recovery_query_timer_.expires_after(std::chrono::milliseconds(250));
+        recovery_query_timer_.async_wait([this, serial, epoch](const boost::system::error_code& error) {
+            if (!error && !stopped_ && connected_ && serial == play_serial_ && epoch == epoch_ &&
+                recovery_stage_ == "query_wait") QueryRecoveryState();
+        });
+        return;
+    }
+    // Reset synchronously destroys the old SDK player on the supported vendor build.
+    // Interaction READY is meaningful here only after reset and the ordered state query.
+    recovery_stage_ = "draining";
+    const auto serial = play_serial_, epoch = epoch_;
+    recovery_query_timer_.expires_after(std::chrono::milliseconds(200));
+    recovery_query_timer_.async_wait([this, serial, epoch](const boost::system::error_code& error) {
+        if (error || stopped_ || !connected_ || serial != play_serial_ || epoch != epoch_ || recovery_stage_ != "draining") return;
+        recovery_timer_.cancel();
+        ++play_serial_;
+        recovery_stage_ = "inactive"; recovery_attempt_ = 0;
+        recovery_command_ = 0; idle_ = true; fence_ = false;
+        Emit("idle", "playback_recovered");
+    });
 }
 
 void AgentRuntime::Pump() {
@@ -541,10 +628,13 @@ void AgentRuntime::OnConnection(const ConnectionEvent& event) {
     }
     if (event.channel != "control") return;
     if (epoch_ != event.epoch || !event.ready) {
+        recovery_timer_.cancel(); recovery_query_timer_.cancel();
+        recovery_stage_ = "inactive"; recovery_command_ = 0; recovery_attempt_ = 0;
         connected_ = false; Cancel(false); idle_ = false; fence_ = true; replace_next_ = false;
     }
     epoch_ = event.epoch; connected_ = event.ready;
     Emit("idle", connected_ ? "connected_playback_unknown" : "control_disconnected");
+    if (connected_ && AutoRecovery()) BeginRecovery();
 }
 
 void AgentRuntime::OnImage(const ImageFrame& event) {
@@ -569,10 +659,18 @@ void AgentRuntime::OnFaces(const FaceFrame& event) {
 
 void AgentRuntime::OnPlayback(const PlaybackEvent& event) {
     if (stopped_ || event.epoch != epoch_ || !connected_) return;
+    if (AutoRecovery() && recovery_stage_ != "inactive") {
+        if (recovery_stage_ == "draining") RecoveryFailed();
+        return;
+    }
     // Cancelled playback may finish while the replacement model is still generating.
     // Only a BEGIN after replacement submission can activate its completion handling.
     if (replace_next_ && (!submitted_ || event.status != 1)) return;
-    if (fence_) { Emit(phase_, "unattributed_playback_event"); return; }
+    if (fence_) {
+        Emit(phase_, "unattributed_playback_event");
+        if (AutoRecovery() && event.status == 5) { recovery_attempt_ = 0; BeginRecovery(); }
+        return;
+    }
     if (!submitted_) { PlaybackUnknown("external_playback_event"); return; }
     if (event.status == 1) {
         if (began_) { PlaybackUnknown("overlapping_playback"); return; }
@@ -619,11 +717,15 @@ void AgentRuntime::OnRobotTask(const nlohmann::json& task) {
 
 void AgentRuntime::OnTts(const TtsEvent& event) {
     if (stopped_) return;
+    if (AutoRecovery() && recovery_stage_ != "inactive") return;
     if (event.error != 0) PlaybackUnknown("synthesis_failed");
 }
 
 nlohmann::json AgentRuntime::Command(const std::string& action, const std::string& text) {
+    if (action == "speak" && AutoRecovery() && recovery_stage_ != "inactive")
+        throw std::invalid_argument("playback recovery is in progress");
     if (action == "confirm_idle") {
+        if (AutoRecovery()) throw std::invalid_argument("automatic playback recovery is enabled");
         if (!connected_ || generating_ || submitted_) throw std::invalid_argument("cannot confirm idle while busy");
         context_.Finish(turn_, "", false);
         queue_.clear(); buffer_.clear(); done_ = false;
@@ -635,7 +737,9 @@ nlohmann::json AgentRuntime::Command(const std::string& action, const std::strin
     Cancel(true);
     if (action == "stop") {
         if (!needed_stop) board_.StopSpeech();
-        Emit("idle", "manual_stop"); return {{"command_id", 0}}; }
+        Emit("idle", "manual_stop");
+        if (AutoRecovery() && fence_) { recovery_attempt_ = 0; BeginRecovery(); }
+        return {{"command_id", 0}}; }
     if (action != "speak") throw std::invalid_argument("unknown command");
     const auto id = board_.Speak(text);
     idle_ = false; fence_ = true;
@@ -646,6 +750,7 @@ nlohmann::json AgentRuntime::Command(const std::string& action, const std::strin
 void AgentRuntime::Stop() {
     if (stopped_) return;
     Cancel(false); stopped_ = true;
+    recovery_timer_.cancel(); recovery_query_timer_.cancel();
 }
 
 }  // namespace flexiv::micoultra

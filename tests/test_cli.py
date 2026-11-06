@@ -97,10 +97,15 @@ class CliTests(unittest.TestCase):
                 path.write_text(json.dumps({'tts': tts}))
                 result = self.invoke('--config', str(path), '--check-config')
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(json.loads(result.stdout)['tts'], tts)
+                self.assertEqual(json.loads(result.stdout)['tts'], dict(tts, recovery='manual'))
+            for mode in ['manual', 'reset']:
+                path.write_text(json.dumps({'tts': {'recovery': mode}}))
+                result = self.invoke('--config', str(path), '--check-config')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout)['tts']['recovery'], mode)
             for tts in [{'speed': -1}, {'speed': 101}, {'volume': 101}, {'volume': -1},
                         {'speed': 1.5}, {'volume': True}, {'speed': '60'}, {'vcn': 3},
-                        {'vcn': 'bad,voice'}, {'vcn': 'x' * 129}, {'unknown': 1}]:
+                        {'vcn': 'bad,voice'}, {'vcn': 'x' * 129}, {'recovery': 'assume_idle'}, {'recovery': True}, {'unknown': 1}]:
                 path.write_text(json.dumps({'tts': tts}))
                 self.assertEqual(self.invoke('--config', str(path), '--check-config').returncode, 2, tts)
 

@@ -88,3 +88,10 @@ vendor 中的二进制已从 Git 忽略规则中豁免，随项目提交；不�
 GitHub私有仓库xxxylw/MicoUltraAgent共同维护上位机和RK表情源码，目录分工见[双端代码组织](directory-layout.md#双端代码与远端仓库)。上位机运行包按本页cmake --install生成；RK独立APK由scripts/build-expression-apk.sh生成。两者以同一Git提交构建，可以在同一个Release下分别提供Linux运行包与APK，并记录display协议版本。
 
 源码推送保留当前vendor离线依赖与完整提交历史。APK、构建目录、Android SDK、scrcpy工具、调试签名及运行日志继续留在忽略目录；机器私有配置由部署环境保管。发布产物另行生成和上传，不混入源码提交。
+
+
+### 无界面启动的播放恢复
+
+C++ Agent自身负责启动/语音重连恢复，不依赖Python Web、ADB、scrcpy或网页按钮。对于已核查的六麦厂家固件，在设备配置中设置tts.recovery=reset并启用LLM，Agent连接成功后清理旧播放器、等待引擎就绪，再接受唤醒。过程不发出测试语音，不补播旧回答；异常限频重试。复位会短暂重启语音/视频采集，部署健康检查应分别等待Agent就绪与新鲜图像。
+
+当前仅验证ControlService1.29/UARTService1.27/六麦AIUIService1.3.0.fcacca0d（SDK6.8.0002.0042）。默认manual保护未核查固件；不能只复制reset配置就宣称另一种固件兼容。每套设备需要唯一控制者，避免厂家Demo或第二个Agent同时提交TTS。没有改变systemd安装尚待完善的状态；本次验证是进程重启及真实通信服务重启，不等同整机断电冷启动。依据见[播放恢复核查](aiui-playback-research.md#2026-11-06当前固件的启动自动恢复)。

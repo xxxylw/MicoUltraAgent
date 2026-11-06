@@ -88,8 +88,9 @@
   },
   "tts": {
     "vcn": "x5_lingxiaotang_flow",
-    "volume": 20,
-    "speed": 60
+    "volume": 10,
+    "speed": 60,
+    "recovery": "reset"
   },
   "display": {
     "enabled": false,

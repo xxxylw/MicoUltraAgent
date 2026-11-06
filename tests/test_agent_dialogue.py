@@ -25,6 +25,12 @@ class DialogueBoard(wire.Board):
         self.send_lock = threading.Lock()
         self.ident = 100
         self.auto_begin = True
+        self.engine_commands = []
+        self.engine_ready = True
+        self.engine_ack = True
+        self.engine_query_ack = True
+        self.engine_response = True
+        self.late_playback_after_query = False
         super().__init__()
 
     def send(self, value):
@@ -61,6 +67,18 @@ class DialogueBoard(wire.Board):
             except wire.socket.timeout:
                 continue
             if kind == 255:
+                continue
+            value = json.loads(payload) if kind == 5 else None
+            if value and value.get('type') == 'aiui_msg':
+                self.engine_commands.append(value['content']['msg_type'])
+                if self.engine_ack and (value['content']['msg_type'] != 1 or self.engine_query_ack):
+                    with self.send_lock:
+                        conn.sendall(wire.frame(255, ident, wire.ACK))
+                if value['content']['msg_type'] == 1 and self.engine_response:
+                    self.send({'type': 'aiui_event', 'content': {'eventType': 3, 'arg1': 2 if self.engine_ready else 1}})
+                    if self.late_playback_after_query:
+                        self.late_playback_after_query = False
+                        self.player(1)
                 continue
             with self.send_lock:
                 conn.sendall(wire.frame(255, ident, wire.ACK))
@@ -246,6 +264,116 @@ class DialogueTests(unittest.TestCase):
 
     def starts(self):
         return [c['text'] for c in self.board.commands if c['action'] == 'start']
+
+    def restart_with_auto_recovery(self):
+        """Restart the actual C++ process without an operator confirmation."""
+        self.bridge.close()
+        self.config['tts'] = {'recovery': 'reset'}
+        path = self.root / 'recovery-config.json'
+        path.write_text(json.dumps(self.config))
+        self.bridge = panel.Bridge([EXECUTABLE, '--web-stdio', '--config', str(path)], self.root / 'recovery-runtime.jsonl')
+        self.wait(lambda: self.bridge.latest_agent is not None)
+
+    def test_automatic_recovery_startup_and_reconnect(self):
+        """Require reset, ordered state query and readiness on each connection."""
+        self.restart_with_auto_recovery()
+        self.wait(lambda: self.bridge.latest_agent['reason'] == 'playback_recovered')
+        self.assertEqual(self.board.engine_commands[:2], [4, 1])
+        self.assertFalse(self.bridge.latest_agent['requires_idle_confirmation'])
+        self.assertEqual(self.bridge.latest_agent['playback'], 'idle')
+        self.assertEqual(self.starts(), [])
+        self.board.control_socket.shutdown(wire.socket.SHUT_RDWR)
+        self.wait(lambda: self.board.engine_commands.count(4) >= 2)
+        self.wait(lambda: self.bridge.latest_agent['reason'] == 'playback_recovered')
+        self.assertFalse(self.bridge.latest_agent['requires_idle_confirmation'])
+        self.greet()
+
+    def test_automatic_recovery_ack_is_not_readiness(self):
+        """An ACK without an engine state must never enable speech."""
+        self.board.engine_response = False
+        self.restart_with_auto_recovery()
+        self.wait(lambda: 1 in self.board.engine_commands)
+        time.sleep(.35)
+        self.assertEqual(self.bridge.latest_agent['playback'], 'unknown')
+        self.assertNotEqual(self.bridge.latest_agent['reason'], 'playback_recovered')
+        self.board.say('你好米可')
+        time.sleep(.25)
+        self.assertEqual(self.starts(), [])
+        self.assertEqual(self.http.requests, [])
+
+    def test_automatic_recovery_polls_not_ready(self):
+        """Interaction IDLE after reset is not ready to accept speech."""
+        self.board.engine_ready = False
+        self.restart_with_auto_recovery()
+        self.wait(lambda: self.board.engine_commands.count(1) >= 2)
+        self.assertEqual(self.bridge.latest_agent['playback'], 'unknown')
+        self.board.engine_ready = True
+        self.wait(lambda: self.bridge.latest_agent['reason'] == 'playback_recovered')
+        self.assertEqual(self.board.engine_commands.count(4), 1)
+
+    def test_automatic_recovery_state_without_ack_is_not_readiness(self):
+        """A state received before the reset ACK cannot release the fence."""
+        self.board.engine_ack = False
+        self.restart_with_auto_recovery()
+        self.wait(lambda: 4 in self.board.engine_commands)
+        self.board.send({'type': 'aiui_event', 'content': {'eventType': 3, 'arg1': 2}})
+        time.sleep(.2)
+        self.assertEqual(self.bridge.latest_agent['playback'], 'unknown')
+        self.assertNotIn(1, self.board.engine_commands)
+
+    def test_automatic_recovery_after_stop(self):
+        """Stop discards queued speech and restores readiness without a click."""
+        self.restart_with_auto_recovery()
+        self.wait(lambda: self.bridge.latest_agent['reason'] == 'playback_recovered')
+        self.greet()
+        self.board.say('介绍一下')
+        self.wait(lambda: len(self.starts()) == 1)
+        self.bridge.command({'action': 'stop'})
+        self.wait(lambda: self.board.engine_commands.count(4) == 2)
+        self.wait(lambda: self.bridge.latest_agent['reason'] == 'playback_recovered')
+        time.sleep(.2)
+        self.assertEqual(len(self.starts()), 1)
+        self.assertEqual(self.bridge.latest_agent['queued_sentences'], 0)
+        self.assertFalse(self.bridge.latest_agent['requires_idle_confirmation'])
+
+    def test_automatic_recovery_ready_without_query_ack(self):
+        """Unattributed READY before the query ACK does not unlock speech."""
+        self.board.engine_query_ack = False
+        self.restart_with_auto_recovery()
+        self.wait(lambda: 1 in self.board.engine_commands)
+        time.sleep(.2)
+        self.assertEqual(self.bridge.latest_agent['playback'], 'unknown')
+
+    def test_automatic_recovery_late_playback_retries(self):
+        """Playback during the drain interval requires another reset."""
+        self.board.late_playback_after_query = True
+        self.restart_with_auto_recovery()
+        self.wait(lambda: self.board.engine_commands.count(4) == 2)
+        self.wait(lambda: self.bridge.latest_agent['reason'] == 'playback_recovered')
+        self.assertEqual(self.starts(), [])
+
+    def test_automatic_recovery_reconnect_during_recovery(self):
+        """Disconnect invalidates the pending query and its recovery timer."""
+        self.board.engine_response = False
+        self.restart_with_auto_recovery()
+        self.wait(lambda: 1 in self.board.engine_commands)
+        self.board.control_socket.shutdown(wire.socket.SHUT_RDWR)
+        self.board.engine_response = True
+        self.wait(lambda: self.board.engine_commands.count(4) >= 2)
+        self.wait(lambda: self.bridge.latest_agent['reason'] == 'playback_recovered')
+        time.sleep(.3)
+        self.assertEqual(self.bridge.latest_agent['playback'], 'idle')
+
+    def test_automatic_recovery_timeout_retries_without_unlocking(self):
+        """A missing state times out and retries instead of assuming idle."""
+        self.board.engine_response = False
+        self.restart_with_auto_recovery()
+        self.wait(lambda: self.board.engine_commands.count(1) >= 2, seconds=13)
+        self.assertEqual(self.bridge.latest_agent['playback'], 'unknown')
+        self.assertEqual(self.starts(), [])
+        self.board.send({'type': 'aiui_event', 'content': {'eventType': 3, 'arg1': 2}})
+        self.wait(lambda: self.bridge.latest_agent['reason'] == 'playback_recovered')
+        self.assertEqual(self.board.engine_commands.count(4), 2)
 
     def greet(self, text='HELLO, mico! 后面这段必须忽略'):
         """A wake calls the model with system context and waits for its greeting playback."""

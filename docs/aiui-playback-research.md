@@ -79,3 +79,49 @@
 ## 来源与读取方式
 
 核查官方 doc14、doc16、doc23、套件 doc398，以及第一方示例仓库中的常量头文件。网页读取超时时使用 curl 获取公开页面，因本地证书链问题对讯飞文档使用 `-k`；没有上传语音或凭据。未采用第三方重封装 SDK 的 `isSpeaking()` 来推导当前 Socket 固件能力。
+
+
+## 2026-11-06：当前固件的启动自动恢复
+
+本节补充当前实现，前文2026-10-27的“仅研究/尚未建模”为历史。用户要求正式部署不依赖Web点击确认。
+
+### 厂家服务核查
+
+核对RK已安装APK与本地归档SHA256完全相同：
+
+| APK | 版本 | SHA256 |
+| --- | --- | --- |
+| ControlService | 1.29.fcacca0d | f188ca0bb5f2d9e818793fafa0664cf5b89b09b31ca602e61e943d9fef5c5ed3 |
+| UARTService | 1.27.fcacca0d | 33a56905dcbc844bab11da4d7882fd7d712013db55bb043304c66a2225bb847d |
+| AIUIService（六麦） | 1.3.0.fcacca0d | e178a53be0ea4ed33811cdafab02e805b5c39f963f3a0b646aeb8ec44f949fd0 |
+
+REA Android provider缺少配套JADX MCP JAR，未能提供反编译结果；改用官方JADX v1.5.6命令行只读分析，不修改或重签厂家APK。整体反编译存在部分失败方法，以下仅依据已取得的相关方法，不声称完整还原全部厂商实现。
+
+- ControlStatus.toJson输出录音保存/倒计时、Demo启动、UART开关，没有播放器状态。
+- 19199实际上由UARTService的UARTProcessor处理。status.query明确分支为wifi、mlicense、volume、speech_device。实机speech_device_status返回audio/video/mmsp/engine健康状态及版本，没有播放器busy/idle或任务ID。
+- servicekit.tts.SpeechSynthesizer.isSpeaking虽然存在，但SynthesizerService最终调用com.iflytek.cloud.SpeechSynthesizer，属于MSC路径。当前Socket startCloudTTS调用AIUI CMD_TTS=27，不能把前者的false当作当前播放器空闲；未绑定或未初始化时该包装也可能直接返回false。
+- AIUIAgentBinder.sendMessage对CMD_RESET=4调用destroyAIUI，再initAIUI。AIUIAgentImpl.destroy等待工作线程销毁TtsProcessor和native agent；TtsProcessor.destroy停止并丢弃旧PCM播放器。此路径会重新初始化语音/摄像采集，保留磁盘配置，不是只修改上位机状态。
+- CMD_GET_STATE=1返回EVENT_STATE=3，READY=2、WORKING=3。这仍是交互引擎状态；只有在支持上述销毁语义的固件上，配合先复位、再顺序查询，才用于新会话初始化确认。
+
+### C++恢复策略
+
+配置tts.recovery支持manual与reset。缺省manual保留旧设备兼容性；示例配置和当前已核查设备使用reset。自动策略仅在启用LLM交互时生效，不影响独立CLI的一次性TTS探针。
+
+1. 控制连接建立/重连后，取消旧模型、短句队列和待确认动作，清除图像/人脸缓存，保持播放unknown，暂停接收新的交互请求。
+2. 发送CMD_RESET；收到当前连接、当前命令ACK后发送CMD_GET_STATE。ACK只推进命令顺序，不直接解除播放限制。
+3. 查询命令ACK之后等待当前连接的READY/WORKING事件。未就绪时每250ms重新查询；收到状态后保留200ms事件排空期，若仍出现播放事件则重新恢复，不能靠200ms定时器单独认定静音。
+4. 复位/查询整体限时10秒；超时按1秒间隔重试，每批最多3次，随后30秒再试。断线取消本代定时器并重新恢复。成功输出playback_recovered，playback=idle、requires_idle_confirmation=false。
+5. 自动模式下禁止调用confirm_idle跳过恢复；Web仅显示恢复/就绪/失败状态。手动stop或播放语义异常也触发恢复；不重放旧回答或机器人任务。
+
+这是一条“清理旧会话并建立新会话”的恢复策略，不是新增了任意时刻准确的isSpeaking查询。它依赖当前核查的厂家复位实现、单一上位机控制者和按顺序处理命令；EVENT_TTS/STATE仍没有可用的请求级关联标识，不能据此支持多客户端并发抢占。不同厂家固件应先验证销毁/初始化语义，不能直接套用。失效时保持未就绪，不自动声称旧播报已完成；物理扬声器静音精度与长期稳定性需另行验收。
+
+原始探针、反编译和实机记录留在临时/忽略目录，不提交凭据或完整厂家反编译源码。官方事件与状态含义来源仍为本文上方第一方SDK常量及AIUI文档。
+
+
+### 本次验证记录
+
+- 原版Web重启检查稳定复现requires_idle_confirmation=true；新增启动回归在旧二进制失败。
+- 当前RK启动约0.8秒恢复；播报BEGIN后重启上位机，约1.6秒恢复；UART进程终止造成真实控制断线，新epoch下约1.4秒恢复。所有场景均未发送confirm_idle。
+- 新鲜图像恢复HTTP200，RK渲染器connected=true、state=idle，5秒采样150帧；Android媒体音量回读10/15。
+- 21项CTest中的20项首次通过；完整对话项首次被旧生成目录的60秒时限终止，重新生成90秒时限后通过（约73秒）。另补测查询ACK缺失与迟到播放两个回归通过。完整63个对话用例随后通过（约75秒），相关协议/Web/配置回归同时通过。最终取消序号与阶段保护版本的9个新增恢复用例全部通过（约20秒），最终二进制实机启动自动就绪、新鲜JPEG恢复、Web和投屏服务均active。
+- 板端ss的定向断线功能发生工具自身段错误，未采用该结果证明重连；实际重连依据是随后UART进程退出、连接epoch变化及新恢复回执。未修改防火墙、系统音量、厂商配置或安装包。

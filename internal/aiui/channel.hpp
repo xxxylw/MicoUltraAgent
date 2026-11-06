@@ -19,9 +19,10 @@ class Channel : public std::enable_shared_from_this<Channel> {
     using FrameHandler = std::function<void(std::uint64_t, Frame&&)>;
     using StateHandler = std::function<void(ConnectionEvent)>;
     using ReportHandler = std::function<void(Diagnostic)>;
+    using AckHandler = std::function<void(CommandAckEvent)>;
     /// Bind one control or face channel to the shared context.
     Channel(boost::asio::io_context& io, Config config, bool video,
-            FrameHandler frames, StateHandler states, ReportHandler reports);
+            FrameHandler frames, StateHandler states, ReportHandler reports, AckHandler acks = {});
     /// Connect once; failed connections retry with bounded backoff.
     void Start();
     /// Cancel operations, clear pending requests and prevent reconnect.
@@ -81,6 +82,7 @@ class Channel : public std::enable_shared_from_this<Channel> {
     FrameHandler frames_;
     StateHandler states_;
     ReportHandler reports_;
+    AckHandler acks_;
     boost::asio::steady_timer retry_timer_;
     std::shared_ptr<Connection> current_;
     std::uint64_t generation_ = 0;

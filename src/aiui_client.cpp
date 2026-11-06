@@ -17,7 +17,8 @@ class AiuiClient::Impl {
         };
         auto report = [this](Diagnostic event) { handler_(event); };
         control_ = std::make_shared<detail::Channel>(io, config_, false,
-            [this](std::uint64_t epoch, detail::Frame&& frame) { OnControl(epoch, frame); }, state, report);
+            [this](std::uint64_t epoch, detail::Frame&& frame) { OnControl(epoch, frame); }, state, report,
+            [this](CommandAckEvent event) { handler_(event); });
         video_ = std::make_shared<detail::Channel>(io, config_, true,
             [this](std::uint64_t epoch, detail::Frame&& frame) { OnVideo(epoch, std::move(frame)); }, state, report);
     }
@@ -58,6 +59,7 @@ class AiuiClient::Impl {
                     const auto& content = data.at("content");
                     const auto event = content.at("eventType").get<int>();
                     if (event == 15) emit(PlaybackEvent{epoch, content.value("arg1", 0)});
+                    if (event == 3) emit(EngineStateEvent{epoch, content.at("arg1").get<int>()});
                     if (event != 1) {
                         emit(Diagnostic{"board.event", {{"event_type", event}, {"epoch", epoch},
                             {"arg1", content.value("arg1", 0)}, {"arg2", content.value("arg2", 0)}}});
@@ -167,6 +169,16 @@ std::uint16_t AiuiClient::StopSpeech() {
 nlohmann::json AiuiClient::Statistics() const {
     return {{"control", impl_->control_->Statistics()}, {"faces", impl_->video_->Statistics()},
         {"asr_events", impl_->asr_events_}, {"face_events", impl_->face_events_}, {"parse_errors", impl_->parse_errors_}};
+}
+
+std::uint16_t AiuiClient::ResetSpeechEngine() {
+    return impl_->control_->Command({{"type", "aiui_msg"},
+        {"content", {{"msg_type", 4}, {"arg1", 0}, {"arg2", 0}, {"params", ""}}}});
+}
+
+std::uint16_t AiuiClient::QueryEngineState() {
+    return impl_->control_->Command({{"type", "aiui_msg"},
+        {"content", {{"msg_type", 1}, {"arg1", 0}, {"arg2", 0}, {"params", ""}}}});
 }
 
 }  // namespace flexiv::micoultra
