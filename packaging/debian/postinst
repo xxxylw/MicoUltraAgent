@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+if [ "$1" = configure ]; then
+    if ! getent passwd micoultra >/dev/null; then
+        adduser --system --group --no-create-home --home /var/lib/micoultra micoultra
+    fi
+    install -d -m 0750 -o root -g micoultra /etc/micoultra
+    if [ ! -e /etc/micoultra/local.json ]; then
+        install -m 0640 -o root -g micoultra /usr/lib/micoultra/config/example.json /etc/micoultra/local.json
+    fi
+    install -d -m 0750 -o micoultra -g micoultra /var/lib/micoultra /var/log/micoultra
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+        # Enable headless mode only on first installation; preserve the operator's choice on upgrade.
+        if [ -z "${2:-}" ]; then
+            systemctl enable micoultra-agent.service
+        fi
+        # First installation does not connect to a board before device configuration.
+        systemctl try-restart micoultra-agent.service
+        systemctl try-restart micoultra-web.service
+    fi
+fi

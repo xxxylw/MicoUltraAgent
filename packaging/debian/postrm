@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+fi
+# Configuration and logs are deliberately retained, including on purge.

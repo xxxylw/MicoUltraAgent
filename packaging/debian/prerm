@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+if [ "$1" = remove ] || [ "$1" = deconfigure ]; then
+    if [ -d /run/systemd/system ]; then
+        systemctl stop micoultra-web.service micoultra-agent.service
+        systemctl disable micoultra-web.service micoultra-agent.service
+    fi
+fi

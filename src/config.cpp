@@ -344,7 +344,7 @@ nlohmann::json describe(const Config& config) {
 }
 
 std::string usage() {
-    return R"(MICOUltraAgent 0.2.0 - AIUI voice and face client
+    return "MICOUltraAgent " MICO_VERSION R"( - AIUI voice and face client
 Usage: micoultra-agent [options]
   --help, -h                 Show help
   --web-stdio                Enable framed local web IPC and JPEG delivery

@@ -95,3 +95,16 @@ GitHub私有仓库xxxylw/MicoUltraAgent共同维护上位机和RK表情源码，
 C++ Agent自身负责启动/语音重连恢复，不依赖Python Web、ADB、scrcpy或网页按钮。对于已核查的六麦厂家固件，在设备配置中设置tts.recovery=reset并启用LLM，Agent连接成功后清理旧播放器、等待引擎就绪，再接受唤醒。过程不发出测试语音，不补播旧回答；异常限频重试。复位会短暂重启语音/视频采集，部署健康检查应分别等待Agent就绪与新鲜图像。
 
 当前仅验证ControlService1.29/UARTService1.27/六麦AIUIService1.3.0.fcacca0d（SDK6.8.0002.0042）。默认manual保护未核查固件；不能只复制reset配置就宣称另一种固件兼容。每套设备需要唯一控制者，避免厂家Demo或第二个Agent同时提交TTS。没有改变systemd安装尚待完善的状态；本次验证是进程重启及真实通信服务重启，不等同整机断电冷启动。依据见[播放恢复核查](aiui-playback-research.md#2026-11-06当前固件的启动自动恢复)。
+
+
+## GitHub CI与Release（v0.3.0-alpha.1起）
+
+工作流在.github/workflows中。CI由push分支、pull_request及手动触发运行；单纯本地git commit不会调用GitHub。检查内容：Ubuntu22.04/GCC11原生RDK+AMR构建、21项CTest、Node语法、DEB提取运行、在一次性GitHub runner中实际安装及切换systemd服务、Android调试APK构建。不会连接开发RK、调用真实模型或驱动机器人。
+
+Release由v* tag触发，要求tag等于v加VERSION；也可gh workflow run release.yml --ref 对应tag重试。构建与CI复用，全部通过后使用固定密钥签署非调试APK，检查公开证书指纹，再生成SHA256SUMS、release-manifest.json与INSTALL.md。产物全部准备好后才公开草稿Release，带连字符的版本标记prerelease。已公开版本不自动覆盖；构建失败不发布。
+
+当前提供Ubuntu22.04 amd64 DEB与Android APK，不提供ARM64 Linux包。VERSION管理双端版本，display/android/VERSION_CODE显式递增，显示协议仍为1；具体安装及回退见[安装说明](install.md)。DEB包含配套动态库和独立C++自启服务，以及互斥的Web维护服务；不需要先完成Web独立管理接口改造即可避免双Agent。
+
+发布签名在GitHub Actions Secrets中加密保存：MICO_ANDROID_KEYSTORE_B64、MICO_ANDROID_STORE_PASSWORD、MICO_ANDROID_KEY_ALIAS。公开证书指纹保存在display/android/release-cert.sha256，不含私钥。本机私有备份位于被Git忽略的.deps/release-signing目录（目录0700、文件0600），应由设备维护者另行安全备份；重新生成不同密钥会破坏后续APK覆盖升级。不得把密钥、密码或本机config/local.json上传为Release附件。
+
+本地构建示例：python3 scripts/package-linux.py --build build/native-gcc11；MICO_APK_MODE=release配合签名环境变量运行scripts/build-expression-apk.sh。生产发布使用Actions从对应提交构建的产物，本机验证产物不混入正式Release。GitHub工作流事件及Secrets依据[官方事件说明](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)与[Secrets说明](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets)，APK签名依据[官方apksigner说明](https://developer.android.com/tools/apksigner)。

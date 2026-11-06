@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
-project(MICOUltraAgent VERSION 0.2.0 LANGUAGES CXX)
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" MICO_RELEASE_VERSION LIMIT_COUNT 1)
+if(NOT MICO_RELEASE_VERSION MATCHES "^([0-9]+\\.[0-9]+\\.[0-9]+)(-[a-zA-Z0-9.]+)?$")
+  message(FATAL_ERROR "Invalid VERSION")
+endif()
+project(MICOUltraAgent VERSION ${CMAKE_MATCH_1} LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -33,6 +37,7 @@ target_include_directories(micoultra_core PUBLIC include PRIVATE internal)
 target_link_libraries(micoultra_core PUBLIC Boost::headers nlohmann_json::nlohmann_json
   spdlog::spdlog_header_only fmt::fmt-header-only Threads::Threads PRIVATE ZLIB::ZLIB OpenSSL::SSL OpenSSL::Crypto)
 target_compile_options(micoultra_core PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
+target_compile_definitions(micoultra_core PRIVATE MICO_VERSION="${MICO_RELEASE_VERSION}")
 if(MICO_WITH_RDK)
   target_link_libraries(micoultra_core PRIVATE flexiv::flexiv_rdk)
   target_compile_definitions(micoultra_core PRIVATE MICO_WITH_RDK)

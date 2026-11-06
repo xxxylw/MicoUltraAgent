@@ -1,0 +1,107 @@
+name: Build and verify packages
+on:
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
+    secrets:
+      MICO_ANDROID_KEYSTORE_B64:
+        required: false
+      MICO_ANDROID_STORE_PASSWORD:
+        required: false
+      MICO_ANDROID_KEY_ALIAS:
+        required: false
+permissions:
+  contents: read
+jobs:
+  linux:
+    name: Linux amd64
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Verify dependencies and configure
+        run: |
+          python3 scripts/verify-vendor.py
+          cmake -S . -B build/ci -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++-11 -DMICO_WITH_RDK=ON -DMICO_WITH_AMR=ON -DBUILD_TESTING=ON
+      - name: Build and test
+        run: |
+          cmake --build build/ci --parallel 2
+          ctest --test-dir build/ci --output-on-failure --parallel 2
+          node --check web/app.js
+      - name: Package and verify Debian payload
+        run: |
+          python3 scripts/package-linux.py --build build/ci
+          python3 tests/test_deb.py build/release/*.deb
+      - name: Install and test real systemd service lifecycle
+        run: |
+          sudo apt-get install -y ./build/release/*.deb
+          sudo env MICO_DISPOSABLE_TEST=1 bash scripts/smoke-installed.sh
+          sudo apt-get remove -y micoultra-agent
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: package-linux
+          path: build/release/*.deb
+          if-no-files-found: error
+          retention-days: 14
+  android:
+    name: Android APK
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install fixed Android SDK components
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-32' 'build-tools;35.0.0'
+      - name: Prepare release signing
+        if: inputs.release
+        env:
+          KEYSTORE: ${{ secrets.MICO_ANDROID_KEYSTORE_B64 }}
+        run: |
+          test -n "$KEYSTORE"
+          umask 077
+          printf '%s' "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/mico-release.jks"
+      - name: Build and verify APK
+        id: apk
+        env:
+          MICO_APK_MODE: ${{ inputs.release && 'release' || 'debug' }}
+          MICO_ANDROID_KEYSTORE: ${{ runner.temp }}/mico-release.jks
+          MICO_ANDROID_STORE_PASSWORD: ${{ secrets.MICO_ANDROID_STORE_PASSWORD }}
+          MICO_ANDROID_KEY_ALIAS: ${{ secrets.MICO_ANDROID_KEY_ALIAS }}
+        run: |
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          bash scripts/build-expression-apk.sh
+          if [ "$MICO_APK_MODE" = release ]; then
+            apk="build/expression-apk-release/mico-expressions-$(cat VERSION).apk"
+          else
+            apk=build/expression-apk/mico-expressions-debug.apk
+          fi
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$apk"
+          if [ "$MICO_APK_MODE" = release ]; then
+            expected=$(cat display/android/release-cert.sha256)
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk" | grep -F "certificate SHA-256 digest: $expected"
+            "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump xmltree --file AndroidManifest.xml "$apk" | grep -F 'debuggable(0x0101000f)=false'
+          fi
+          echo "path=$apk" >> "$GITHUB_OUTPUT"
+      - name: Remove signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/mico-release.jks"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: package-android
+          path: ${{ steps.apk.outputs.path }}
+          if-no-files-found: error
+          retention-days: 14

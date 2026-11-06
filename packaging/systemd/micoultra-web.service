@@ -1,0 +1,30 @@
+[Unit]
+Description=Mico Ultra maintenance web panel and voice agent
+Wants=network-online.target
+After=network-online.target micoultra-agent.service
+Conflicts=micoultra-agent.service
+ConditionPathExists=/etc/micoultra/local.json
+StartLimitIntervalSec=60
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=micoultra
+Group=micoultra
+WorkingDirectory=/usr/lib/micoultra
+ExecStartPre=/usr/lib/micoultra/bin/micoultra-agent --config /etc/micoultra/local.json --check-config
+ExecStart=/usr/bin/python3 /usr/lib/micoultra/web/server.py --config /etc/micoultra/local.json --executable /usr/lib/micoultra/bin/micoultra-agent --log-dir /var/log/micoultra
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+KillMode=control-group
+StateDirectory=micoultra
+LogsDirectory=micoultra
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,29 @@
+[Unit]
+Description=Mico Ultra voice agent
+Wants=network-online.target
+After=network-online.target
+Conflicts=micoultra-web.service
+ConditionPathExists=/etc/micoultra/local.json
+StartLimitIntervalSec=60
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=micoultra
+Group=micoultra
+WorkingDirectory=/usr/lib/micoultra
+ExecStartPre=/usr/lib/micoultra/bin/micoultra-agent --config /etc/micoultra/local.json --check-config
+ExecStart=/usr/lib/micoultra/bin/micoultra-agent --config /etc/micoultra/local.json
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+StateDirectory=micoultra
+LogsDirectory=micoultra
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

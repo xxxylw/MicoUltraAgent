@@ -343,12 +343,13 @@ def main():
     parser.add_argument('--video-port', type=int)
     parser.add_argument('--executable', type=Path, default=REPO / 'build/default/micoultra-agent')
     parser.add_argument('--offline', action='store_true')
+    parser.add_argument('--log-dir', type=Path, default=REPO / 'logs')
     args = parser.parse_args()
     server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
     server.daemon_threads = True
     server.stopping = False
-    log_path = REPO / 'logs' / 'stage3-web-runtime.jsonl'
-    log_path.parent.mkdir(exist_ok=True)
+    log_path = args.log_dir / 'stage3-web-runtime.jsonl'
+    log_path.parent.mkdir(parents=True, exist_ok=True)
     command = [str(args.executable.resolve()), '--web-stdio']
     if args.config.exists():
         command += ['--config', str(args.config.resolve())]
