@@ -544,3 +544,6 @@ GitHub CI与tag发布构建均通过后，最终下载核对发现GitHub将DEB�
 ## 2026-11-09：继续alpha.2发布
 
 复核远端alpha.1仍为草稿，tag与历史CI记录保留。alpha.2文件名修复、远端附件回读校验和VERSION增量构建依赖已完成；本机GCC11原生Release重建、21/21 CTest（完整对话75秒）、Web JavaScript语法、DEB文件名/内部版本/提取运行检查通过。正式产物由alpha.2 tag对应GitHub Actions重新构建和签名，发布及下载校验结果另行追加。
+
+
+发布结果：v0.3.0-alpha.2已发布为prerelease，源码提交48f3f2a1636706c15c0095ddc8f394e3f8bbc6ff。GitHub [CI](https://github.com/xxxylw/MicoUltraAgent/actions/runs/42548001832)与[Release](https://github.com/xxxylw/MicoUltraAgent/actions/runs/42548001827)全部通过，包含真实DEB安装及systemd生命周期、发布APK证书与禁用调试检查。正式[Release](https://github.com/xxxylw/MicoUltraAgent/releases/tag/v0.3.0-alpha.2)含DEB、APK、INSTALL.md、release-manifest.json、SHA256SUMS五个附件；工作流及本机独立下载后均通过全部SHA256，本机另确认manifest源码提交匹配tag、正式DEB提取运行通过。独立下载保存在build/release-validation/v0.3.0-alpha.2（Git忽略）。alpha.1仍为撤回草稿，未改写旧tag；本次未在开发电脑安装DEB或替换RK APK，现场部署验收边界保持不变。
