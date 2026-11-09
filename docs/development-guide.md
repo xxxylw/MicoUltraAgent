@@ -554,3 +554,8 @@ GitHub CI与tag发布构建均通过后，最终下载核对发现GitHub将DEB�
 按用户明确要求，将Release统一为v0.3.0-alpha.1，新增Ubuntu22.04 arm64完整DEB，保留amd64 DEB和同签名Android APK。旧alpha.1 tag将重定位到本次提交，alpha.2 Release在统一版验证完成后移除；旧提交及本节历史记录仍保留。APK版本名回到alpha.1，但versionCode递增到30003，避免阻断同签名覆盖升级；Linux alpha.2的已安装用户按安装说明显式降级。
 
 新增同版本ARM64 OpenSSL/zlib、官方RDK2.1静态及wheel原生运行库、原提交AMR1.0.0交叉构建库，来源/校验值/参数已入vendor manifest与SHA256SUMS。CMake按目标架构选择整套库及OpenSSL配置头，DEB从构建缓存读取架构，并检查ELF机器类型。GitHub构建矩阵在amd64与arm64原生Ubuntu22.04执行相同完整回归、安装与systemd检查。依赖完整性与Python/JS语法已通过；本地及GitHub最终构建测试结果待追加。未替换当前开发电脑服务或RK APK，不宣称ARM64实体设备验收通过。
+
+
+统一发布结果：GitHub [CI](https://github.com/xxxylw/MicoUltraAgent/actions/runs/42549423015)和[Release](https://github.com/xxxylw/MicoUltraAgent/actions/runs/42550125448)均全部通过。amd64/arm64两个Ubuntu22.04原生runner各通过21/21 CTest、DEB提取运行、实际安装与systemd互斥切换；发布APK同证书签名与禁用调试检查通过。最终[Release](https://github.com/xxxylw/MicoUltraAgent/releases/tag/v0.3.0-alpha.1)标题为alpha.1，含两个DEB、一个APK、INSTALL.md、release-manifest.json、SHA256SUMS六个附件。独立下载全部校验通过，两DEB元数据架构正确，manifest源码提交9814429与新alpha.1 tag一致；alpha.2 Release已移除，旧alpha.2 tag和历史提交保留。
+
+本机amd64重建后21/21 CTest与DEB检查通过；本机ARM64交叉编译多次出现GCC11内部崩溃，未用其产物发布，正式ARM64包来自上述通过完整原生验证的GitHub runner。本次隔离构建容器已清理，未更换开发RK APK；ARM64实体设备部署、整机冷启动及长期验收仍待现场完成。正式附件独立下载保存在build/release-validation/unified-alpha1，Git忽略。
