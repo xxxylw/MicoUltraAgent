@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "platform": "Ubuntu 22.04 x86_64, glibc >= 2.35",
+  "platform": "Ubuntu 22.04 x86_64 and aarch64, glibc >= 2.35",
   "dependencies": [
     {
       "name": "boost",
@@ -61,7 +61,12 @@
       "version": "3.0.2",
       "source": {
         "provider": "Ubuntu Jammy installed development package",
-        "package": "libssl-dev=3.0.2-0ubuntu1.30"
+        "package": "libssl-dev=3.0.2-0ubuntu1.30",
+        "arm64": {
+          "url": "https://ports.ubuntu.com/ubuntu-ports/pool/main/o/openssl/libssl-dev_3.0.2-0ubuntu1.30_arm64.deb",
+          "sha256": "8f8e53d5cbefd7ea0796cf43d1016b7c5d5ba31418eb5ef9bc5353374a60a04c",
+          "package": "libssl-dev=3.0.2-0ubuntu1.30"
+        }
       },
       "directory": "openssl"
     },
@@ -70,7 +75,12 @@
       "version": "1.2.11",
       "source": {
         "provider": "Ubuntu Jammy installed development package",
-        "package": "zlib1g-dev=1:1.2.11.dfsg-2ubuntu9.2"
+        "package": "zlib1g-dev=1:1.2.11.dfsg-2ubuntu9.2",
+        "arm64": {
+          "url": "https://ports.ubuntu.com/ubuntu-ports/pool/main/z/zlib/zlib1g-dev_1.2.11.dfsg-2ubuntu9.2_arm64.deb",
+          "sha256": "9bdd0a80de3b28e35a5cfe59b9d6f6997f0c2d7a16b168be0de9a0b668962189",
+          "package": "zlib1g-dev=1:1.2.11.dfsg-2ubuntu9.2"
+        }
       },
       "directory": "zlib"
     },
@@ -82,7 +92,13 @@
         "commit": "bfab04f4e385ca335ee3025bfefe70249b015578",
         "archive_sha256": "f5a0aab1fe2195ac28fd10764c6a3deb81d25789d7b04acb1e87e029f6924aea",
         "runtime_provider": "flexivrdk 2.1.0 CPython 3.10 wheel; native .so files only",
-        "wheel_sha256": "dcd4044f76c156eaa09292ee1232ca6ea04fa9a613c69241fa8f79172f79162e"
+        "wheel_sha256": "dcd4044f76c156eaa09292ee1232ca6ea04fa9a613c69241fa8f79172f79162e",
+        "arm64": {
+          "archive_url": "https://github.com/flexivrobotics/flexiv_rdk/releases/download/v2.1/libflexiv_rdk.aarch64-linux-gnu.a",
+          "archive_sha256": "d1267bfa2f54b30e044c92c5468bdfdeb80126fc99e22d1a9623e73315b070a7",
+          "wheel_url": "https://files.pythonhosted.org/packages/2b/9f/ed02e1e60cf4019b497322a404cd3d978060eac4bba294edecf5b3d54abc/flexivrdk-2.1.0-cp310-cp310-manylinux_2_35_aarch64.whl",
+          "wheel_sha256": "adc953cdfa9bb7d8b4206fdd920b021113d9d46a501f67607888b66228254d3a"
+        }
       },
       "directory": "rdk"
     },
@@ -92,7 +108,12 @@
       "source": {
         "repository": "https://github.com/flexivrobotics/flexiv_amr_sdk",
         "commit": "c261329901603a5f1e0150bf37ab4ba071ed89ed",
-        "build": "Release, GCC 12.3.0, C++17, static; no implementation sources shipped"
+        "build": "Release, GCC 12.3.0, C++17, static; no implementation sources shipped",
+        "arm64": {
+          "repository": "https://git.flexiv.cloud/ra/application-software/appproducts/flexiv_amr_sdk",
+          "commit": "c261329901603a5f1e0150bf37ab4ba071ed89ed",
+          "build": "Ubuntu 22.04, aarch64-linux-gnu-g++-11, C++17, -O3 -DNDEBUG -fPIC -pthread; bundled Asio/JSON/spdlog/fmt headers; static; no implementation sources shipped"
+        }
       },
       "directory": "amr"
     }

@@ -1,6 +1,6 @@
 # MicoUltraAgent 安装与升级
 
-当前发布为 `v0.3.0-alpha.2`，用于部署试验。Linux目标为Ubuntu22.04 x86_64，APK最低Android8；已核查的RK环境为Android12/WebView95。未提供ARM64 Linux包。双端显示协议版本为1。
+当前发布为 `v0.3.0-alpha.1`，用于部署试验。Linux目标为Ubuntu22.04 x86_64或ARM64（aarch64），APK最低Android8；已核查的RK环境为Android12/WebView95。按上位机架构选择amd64或arm64 DEB。双端显示协议版本为1。
 
 ## 下载与校验
 
@@ -15,11 +15,15 @@ sha256sum --check SHA256SUMS
 ## Linux上位机
 
 ```bash
-sudo apt install ./micoultra-agent_0.3.0-alpha.2_amd64.deb
+sudo apt install ./micoultra-agent_0.3.0-alpha.1_amd64.deb
 sudoedit /etc/micoultra/local.json
 ```
 
 附件文件名使用连字符；DEB内部版本为0.3.0~alpha.2，以遵循Debian预发布排序。文件名不含波浪号，避免GitHub上传时改名破坏校验清单。
+
+用`dpkg --print-architecture`确认目标架构：amd64使用上面的包；arm64改用`micoultra-agent_0.3.0-alpha.1_arm64.deb`，二者互斥安装。ARM64包包含同版本RDK/AMR适配器，RK Android板使用APK，不能安装Linux DEB。
+
+按用户要求，本次将试发布统一为alpha.1。若已安装之前alpha.2的DEB，需显式使用`sudo apt install --allow-downgrades ./micoultra-agent_0.3.0-alpha.1_对应架构.deb`；先备份设备配置。APK仍使用原发布证书，versionCode递增至30003，允许从先前发布APK覆盖升级。
 
 包内含C++程序、配套RDK/AMR运行库、知识库、Python维护页面和两个systemd服务。基础依赖由apt检查：glibc>=2.35、libstdc++>=12、libgcc、根证书、Python3.10以上、adduser及systemd。不需要编译器、CMake、AndroidSDK或scrcpy；离线目标机需事先备齐基础系统依赖。
 
@@ -61,7 +65,7 @@ ssh -L 8765:127.0.0.1:8765 用户名@上位机地址
 首次安装发布签名APK：
 
 ```bash
-adb -s RK序列号 install --no-incremental --no-streaming -r mico-expressions-0.3.0-alpha.2.apk
+adb -s RK序列号 install --no-incremental --no-streaming -r mico-expressions-0.3.0-alpha.1.apk
 adb -s RK序列号 shell am start -W -n com.flexiv.mico.expression/.MainActivity \
   --es endpoint 'ws://上位机IP:8766/presentation?token=本套设备令牌'
 ```

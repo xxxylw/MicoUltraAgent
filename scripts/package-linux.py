@@ -21,7 +21,12 @@ def main():
         raise ValueError('Invalid VERSION')
     args.output.mkdir(parents=True, exist_ok=True)
     deb_version = version.replace('-', '~', 1)
-    package = args.output.resolve() / f'micoultra-agent_{version}_amd64.deb'
+    cache = (args.build / 'CMakeCache.txt').read_text()
+    architecture = re.search(r'^MICO_DEB_ARCH:INTERNAL=(amd64|arm64)$', cache, re.M)
+    if not architecture:
+        raise ValueError('Build has no supported Debian target architecture')
+    architecture = architecture.group(1)
+    package = args.output.resolve() / f'micoultra-agent_{version}_{architecture}.deb'
     with tempfile.TemporaryDirectory(prefix='mico-deb-') as directory:
         stage = Path(directory)
         payload = stage / 'usr/lib/micoultra'
@@ -38,7 +43,7 @@ def main():
         shutil.copy2(ROOT / 'docs/install.md', docs / 'INSTALL.md')
         revision = subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip()
         (payload / 'build-info.json').write_text(json.dumps({
-            'version': version, 'source_commit': revision, 'platform': 'ubuntu-22.04-amd64',
+            'version': version, 'source_commit': revision, 'platform': f'ubuntu-22.04-{architecture}',
             'presentation_protocol': 1}, indent=2) + '\n')
         config = json.loads((payload / 'config/example.json').read_text())
         assert not config['llm']['enabled'] and config['robot']['mode'] == 'disabled'
@@ -47,7 +52,7 @@ def main():
         debian = stage / 'DEBIAN'
         debian.mkdir()
         (debian / 'control').write_text(
-            f'Package: micoultra-agent\nVersion: {deb_version}\nArchitecture: amd64\n'
+            f'Package: micoultra-agent\nVersion: {deb_version}\nArchitecture: {architecture}\n'
             'Maintainer: MicoUltraAgent maintainers <noreply@github.com>\n'
             'Section: utils\nPriority: optional\n'
             'Depends: libc6 (>= 2.35), libstdc++6 (>= 12), libgcc-s1, ca-certificates, '

@@ -25,7 +25,7 @@ vcn 为空时沿用板端默认发音人，speed/volume 为 0～100 的整数，
 
 ## 构建与运行
 
-构建环境为 Ubuntu 22.04 amd64，需要 GCC、CMake；Python 3 用于依赖校验、测试与本地 Web。项目库的头文件、静态库和原生共享依赖均随 vendor/ 分发，构建不需要安装系统开发库或访问相邻仓库。
+构建环境为 Ubuntu 22.04 amd64/arm64，需要 GCC、CMake；Python 3 用于依赖校验、测试与本地 Web。项目库的头文件、静态库和原生共享依赖均随 vendor/ 分发，构建不需要安装系统开发库或访问相邻仓库。
 
 ```bash
 cd ~/workspace/MICOUltraAgent

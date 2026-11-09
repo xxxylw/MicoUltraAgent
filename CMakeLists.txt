@@ -62,7 +62,7 @@ foreach(package boost json fmt spdlog openssl zlib asio eigen rdk amr)
     DESTINATION "share/micoultra/vendor/${package}")
 endforeach()
 if(MICO_WITH_RDK)
-  install(DIRECTORY vendor/rdk/lib/linux-x86_64/runtime/ DESTINATION lib)
+  install(DIRECTORY vendor/rdk/lib/${MICO_VENDOR_PLATFORM}/runtime/ DESTINATION lib)
   install(DIRECTORY vendor/rdk/licenses/ DESTINATION share/micoultra/vendor/rdk/licenses)
 endif()
 

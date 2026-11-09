@@ -13,7 +13,9 @@ ROOT = Path(__file__).resolve().parents[1]
 class DebianTests(unittest.TestCase):
     def test_payload_and_runtime(self):
         version = (ROOT / 'VERSION').read_text().strip()
-        self.assertEqual(PACKAGE.name, f'micoultra-agent_{version}_amd64.deb')
+        architecture = subprocess.check_output(['dpkg-deb', '-f', str(PACKAGE), 'Architecture'], text=True).strip()
+        self.assertIn(architecture, ['amd64', 'arm64'])
+        self.assertEqual(PACKAGE.name, f'micoultra-agent_{version}_{architecture}.deb')
         self.assertNotIn('~', PACKAGE.name)
         metadata_version = subprocess.check_output(['dpkg-deb', '-f', str(PACKAGE), 'Version'], text=True).strip()
         self.assertEqual(metadata_version, version.replace('-', '~', 1))
@@ -24,6 +26,11 @@ class DebianTests(unittest.TestCase):
             payload = root / 'usr/lib/micoultra'
             executable = payload / 'bin/micoultra-agent'
             config = payload / 'config/example.json'
+            machine = {'amd64': 62, 'arm64': 183}[architecture]
+            for binary in [executable, *list((payload / 'lib').glob('*.so*'))]:
+                header = binary.read_bytes()[:20]
+                self.assertEqual(header[:6], b'\x7fELF\x02\x01', str(binary))
+                self.assertEqual(int.from_bytes(header[18:20], 'little'), machine, str(binary))
             for arguments in [['--help'], ['--config', str(config), '--check-config'],
                               ['--config', str(config), '--offline', '--run-for-ms', '20']]:
                 result = subprocess.run([str(executable), *arguments], cwd=payload,

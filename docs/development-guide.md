@@ -547,3 +547,10 @@ GitHub CI与tag发布构建均通过后，最终下载核对发现GitHub将DEB�
 
 
 发布结果：v0.3.0-alpha.2已发布为prerelease，源码提交48f3f2a1636706c15c0095ddc8f394e3f8bbc6ff。GitHub [CI](https://github.com/xxxylw/MicoUltraAgent/actions/runs/42548001832)与[Release](https://github.com/xxxylw/MicoUltraAgent/actions/runs/42548001827)全部通过，包含真实DEB安装及systemd生命周期、发布APK证书与禁用调试检查。正式[Release](https://github.com/xxxylw/MicoUltraAgent/releases/tag/v0.3.0-alpha.2)含DEB、APK、INSTALL.md、release-manifest.json、SHA256SUMS五个附件；工作流及本机独立下载后均通过全部SHA256，本机另确认manifest源码提交匹配tag、正式DEB提取运行通过。独立下载保存在build/release-validation/v0.3.0-alpha.2（Git忽略）。alpha.1仍为撤回草稿，未改写旧tag；本次未在开发电脑安装DEB或替换RK APK，现场部署验收边界保持不变。
+
+
+## 2026-11-09：统一alpha.1并增加ARM64
+
+按用户明确要求，将Release统一为v0.3.0-alpha.1，新增Ubuntu22.04 arm64完整DEB，保留amd64 DEB和同签名Android APK。旧alpha.1 tag将重定位到本次提交，alpha.2 Release在统一版验证完成后移除；旧提交及本节历史记录仍保留。APK版本名回到alpha.1，但versionCode递增到30003，避免阻断同签名覆盖升级；Linux alpha.2的已安装用户按安装说明显式降级。
+
+新增同版本ARM64 OpenSSL/zlib、官方RDK2.1静态及wheel原生运行库、原提交AMR1.0.0交叉构建库，来源/校验值/参数已入vendor manifest与SHA256SUMS。CMake按目标架构选择整套库及OpenSSL配置头，DEB从构建缓存读取架构，并检查ELF机器类型。GitHub构建矩阵在amd64与arm64原生Ubuntu22.04执行相同完整回归、安装与systemd检查。依赖完整性与Python/JS语法已通过；本地及GitHub最终构建测试结果待追加。未替换当前开发电脑服务或RK APK，不宣称ARM64实体设备验收通过。
