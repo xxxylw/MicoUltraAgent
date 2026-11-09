@@ -537,3 +537,10 @@ GitHub push/PR检查复用Linux/Android构建工作流；版本tag经校验后�
 发布前本地验证：GCC11 Release原生构建成功，21/21 CTest通过（完整对话约75秒）；DEB提取后的help/配置/离线运行、内容与维护脚本检查通过；调试APK与固定签名发布APK构建通过，证书指纹匹配且debuggable=false；附件SHA256清单验证通过；actionlint1.7.12验证三个工作流通过。实际安装及systemd切换由GitHub一次性runner执行，不在开发电脑安装软件包。
 
 首次GitHub CI中Android通过，Linux编译与20项CTest通过；对话延迟指标测试暴露跨轮次竞态：异步提交新提问后，等待条件可能仍匹配上一轮唤醒完成，随后用已变化的turn_id筛选出空列表。已改为先等新提问轮次出现，再固定该turn_id等待完成和指标，保留三项里程碑完整断言；本地独立重复10次均通过。修复后重新执行GitHub CI，未跳过失败测试。
+
+GitHub CI与tag发布构建均通过后，最终下载核对发现GitHub将DEB附件名中的~改为点号，校验清单仍使用原名。alpha.1已撤回草稿且保留tag历史；修正版改为0.3.0-alpha.2 / VERSION_CODE30002，公开文件名使用连字符，内部Debian版本保留~。新增文件名/DEB版本检查，并在公开Release前比较远端附件名、下载附件验证SHA256。另补VERSION的CMake配置依赖，保证增量构建会更新版本号。
+
+
+## 2026-11-09：继续alpha.2发布
+
+复核远端alpha.1仍为草稿，tag与历史CI记录保留。alpha.2文件名修复、远端附件回读校验和VERSION增量构建依赖已完成；本机GCC11原生Release重建、21/21 CTest（完整对话75秒）、Web JavaScript语法、DEB文件名/内部版本/提取运行检查通过。正式产物由alpha.2 tag对应GitHub Actions重新构建和签名，发布及下载校验结果另行追加。

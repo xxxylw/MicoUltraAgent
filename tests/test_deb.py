@@ -12,6 +12,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class DebianTests(unittest.TestCase):
     def test_payload_and_runtime(self):
+        version = (ROOT / 'VERSION').read_text().strip()
+        self.assertEqual(PACKAGE.name, f'micoultra-agent_{version}_amd64.deb')
+        self.assertNotIn('~', PACKAGE.name)
+        metadata_version = subprocess.check_output(['dpkg-deb', '-f', str(PACKAGE), 'Version'], text=True).strip()
+        self.assertEqual(metadata_version, version.replace('-', '~', 1))
         with tempfile.TemporaryDirectory(prefix='mico-deb-check-') as temp:
             root = Path(temp)
             subprocess.run(['dpkg-deb', '-x', str(PACKAGE), str(root)], check=True)

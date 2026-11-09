@@ -15,7 +15,7 @@ def main():
     args = parser.parse_args()
     version = (ROOT / 'VERSION').read_text().strip()
     directory = args.directory
-    expected = {f'micoultra-agent_{version.replace("-", "~", 1)}_amd64.deb',
+    expected = {f'micoultra-agent_{version}_amd64.deb',
                 f'mico-expressions-{version}.apk', 'INSTALL.md'}
     if not expected.issubset({p.name for p in directory.iterdir()}):
         raise RuntimeError('Missing release payloads')
@@ -27,6 +27,7 @@ def main():
         raise RuntimeError('Unexpected release files')
     manifest = {'version': version, 'source_commit': revision, 'presentation_protocol': 1,
                 'linux': {'architecture': 'amd64', 'distribution': 'Ubuntu 22.04',
+                          'debian_version': version.replace('-', '~', 1),
                           'adapters': ['RDK 2.1', 'AMR 1.0.0']},
                 'android': {'min_sdk': 26, 'target_sdk': 32,
                             'signing_certificate_sha256': (ROOT / 'display/android/release-cert.sha256').read_text().strip(),

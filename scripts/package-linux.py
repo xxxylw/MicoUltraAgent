@@ -21,7 +21,7 @@ def main():
         raise ValueError('Invalid VERSION')
     args.output.mkdir(parents=True, exist_ok=True)
     deb_version = version.replace('-', '~', 1)
-    package = args.output.resolve() / f'micoultra-agent_{deb_version}_amd64.deb'
+    package = args.output.resolve() / f'micoultra-agent_{version}_amd64.deb'
     with tempfile.TemporaryDirectory(prefix='mico-deb-') as directory:
         stage = Path(directory)
         payload = stage / 'usr/lib/micoultra'

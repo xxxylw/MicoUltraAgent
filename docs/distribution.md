@@ -97,7 +97,7 @@ C++ Agent自身负责启动/语音重连恢复，不依赖Python Web、ADB、scr
 当前仅验证ControlService1.29/UARTService1.27/六麦AIUIService1.3.0.fcacca0d（SDK6.8.0002.0042）。默认manual保护未核查固件；不能只复制reset配置就宣称另一种固件兼容。每套设备需要唯一控制者，避免厂家Demo或第二个Agent同时提交TTS。没有改变systemd安装尚待完善的状态；本次验证是进程重启及真实通信服务重启，不等同整机断电冷启动。依据见[播放恢复核查](aiui-playback-research.md#2026-11-06当前固件的启动自动恢复)。
 
 
-## GitHub CI与Release（v0.3.0-alpha.1起）
+## GitHub CI与Release（v0.3.0-alpha.2起）
 
 工作流在.github/workflows中。CI由push分支、pull_request及手动触发运行；单纯本地git commit不会调用GitHub。检查内容：Ubuntu22.04/GCC11原生RDK+AMR构建、21项CTest、Node语法、DEB提取运行、在一次性GitHub runner中实际安装及切换systemd服务、Android调试APK构建。不会连接开发RK、调用真实模型或驱动机器人。
 

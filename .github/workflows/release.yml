@@ -54,6 +54,16 @@ jobs:
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "MicoUltraAgent $tag" --notes-file "docs/releases/$tag.md"
           fi
           gh release upload "$tag" build/publish/* --repo "$GITHUB_REPOSITORY" --clobber
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name] | sort' > "$RUNNER_TEMP/release-asset-names.json"
+          python3 - "$RUNNER_TEMP/release-asset-names.json" <<'PY'
+          import json, sys
+          from pathlib import Path
+          actual = json.loads(Path(sys.argv[1]).read_text())
+          expected = sorted(p.name for p in Path('build/publish').iterdir())
+          assert actual == expected, f'Remote asset names differ: {actual}'
+          PY
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/release-check"
+          (cd "$RUNNER_TEMP/release-check" && sha256sum --check SHA256SUMS)
           prerelease=false
           case "$tag" in *-*) prerelease=true;; esac
           gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease="$prerelease"
